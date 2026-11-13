@@ -1,0 +1,303 @@
+/* 道具の声：ボタン・入力・フォーム部品・トースト。目立たせない */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  padding: 0 var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  transition:
+    background-color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease,
+    transform var(--duration-fast) ease;
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+}
+
+.btn--primary {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper);
+}
+
+.btn--primary:hover:not(:disabled) {
+  background: #152040;
+}
+
+.btn--quiet {
+  background: transparent;
+  border-color: var(--paper-rule);
+  color: var(--ink-muted);
+  font-weight: 500;
+}
+
+.btn--quiet:hover:not(:disabled) {
+  background: var(--paper-shade);
+  color: var(--ink);
+}
+
+/* ブレーキの場面の決定（スキップを決める）。朱の縁だけで、塗りはしない */
+.btn--brake {
+  background: var(--slip);
+  border-color: var(--shu);
+  color: var(--shu-deep);
+}
+
+.btn--brake:hover:not(:disabled) {
+  background: var(--shu-wash);
+}
+
+.btn--large {
+  min-height: 42px;
+  padding: 0 var(--space-6);
+  font-size: var(--text-base);
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-muted);
+  font-size: var(--text-xs);
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--paper-rule);
+  text-underline-offset: 3px;
+}
+
+.link-button:hover {
+  color: var(--ink);
+  text-decoration-color: currentColor;
+}
+
+/* ---- フォーム ---- */
+
+.field-label {
+  display: block;
+  margin: var(--space-4) 0 var(--space-1);
+  color: var(--ink-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.field-label:first-child {
+  margin-top: 0;
+}
+
+.field-label__sub {
+  margin-left: var(--space-1);
+  color: var(--ink-faint);
+  font-family: var(--font-type);
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.field-error {
+  margin-top: var(--space-1);
+  color: var(--diff-del-fg);
+  font-size: var(--text-xs);
+}
+
+.field-help {
+  margin-top: var(--space-1);
+  color: var(--ink-faint);
+  font-size: var(--text-xs);
+}
+
+/* 1 行のペン書き（作成フォームのタイトル） */
+.pen-line {
+  width: 100%;
+  padding: 2px 0 4px;
+  border: 0;
+  border-bottom: 1px solid var(--paper-rule);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-pen);
+  font-size: var(--text-lg);
+  font-weight: var(--pen-weight);
+}
+
+.pen-line:focus-visible,
+.tool-input:focus-visible {
+  box-shadow: none;
+  border-radius: 0;
+  border-bottom-color: var(--status-planned);
+}
+
+.pen-line::placeholder,
+.tool-input::placeholder {
+  color: var(--ink-faint);
+}
+
+.tool-input {
+  width: 100%;
+  padding: 4px 0;
+  border: 0;
+  border-bottom: 1px solid var(--paper-rule);
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--text-sm);
+}
+
+.tool-input--mono {
+  font-family: var(--font-type);
+}
+
+[aria-invalid="true"] {
+  border-bottom-color: var(--diff-del-fg) !important;
+}
+
+.kind-choice,
+.trigger-choice {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.kind-choice {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.kind-choice legend {
+  margin-bottom: var(--space-2);
+}
+
+.kind-choice__item,
+.trigger-choice__item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  border: 1px solid var(--paper-rule);
+  border-radius: var(--radius-control);
+  background: var(--slip);
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition: border-color var(--duration-fast) ease;
+}
+
+.kind-choice__item {
+  align-items: center;
+  padding: 7px 14px 7px 10px;
+}
+
+.trigger-choice__item {
+  padding: 10px 12px;
+  margin-top: var(--space-2);
+}
+
+.kind-choice__item.is-checked,
+.trigger-choice__item.is-checked {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.kind-choice__item input,
+.trigger-choice__item input {
+  margin: 3px 0 0;
+  accent-color: var(--ink);
+}
+
+.kind-choice__item input {
+  margin: 0;
+}
+
+.kind-choice__item:has(input:focus-visible),
+.trigger-choice__item:has(input:focus-visible) {
+  box-shadow: var(--focus-ring);
+}
+
+.trigger-choice__text {
+  display: grid;
+  gap: 2px;
+}
+
+.trigger-choice__label {
+  font-weight: 600;
+}
+
+.trigger-choice__note {
+  color: var(--ink-faint);
+  font-size: var(--text-xs);
+}
+
+/* ---- トースト ---- */
+
+.toasts {
+  position: fixed;
+  left: 50%;
+  bottom: var(--space-5);
+  z-index: var(--z-toast);
+  display: grid;
+  gap: var(--space-2);
+  width: min(560px, calc(100vw - 32px));
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: 10px 10px 10px 14px;
+  border-radius: var(--radius-control);
+  background: var(--cover);
+  color: var(--cover-ink);
+  box-shadow: var(--shadow-float);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  pointer-events: auto;
+  animation: toast-in var(--duration-normal) var(--ease-out-expo);
+}
+
+.toast--error {
+  border-left: 3px solid var(--warn-on-cover);
+}
+
+.toast__message {
+  flex: 1;
+  padding-top: 3px;
+  overflow-wrap: anywhere;
+}
+
+.toast__close {
+  flex: none;
+  padding: 3px 8px;
+  border: 1px solid var(--cover-line);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--cover-ink-muted);
+  font-size: var(--text-xs);
+}
+
+.toast__close:hover {
+  color: var(--cover-ink);
+  background: var(--cover-hover);
+}
+
+.toast__close:focus-visible {
+  box-shadow: var(--focus-ring-cover);
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}

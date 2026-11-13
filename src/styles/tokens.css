@@ -1,0 +1,152 @@
+/*
+ * e-Note のデザイントークン。
+ *
+ * 方針は docs/architecture.md「8. デザイン方針」。ここに無い色・書体・余白を
+ * コンポーネント側で直書きしない（必要ならここに足す）。
+ *
+ * 3つの「声」を見た目で分ける：
+ *   ペン（--font-pen / --ink）   … 人間が書く欄。問い・予測・予測とのズレ・考察・判断理由
+ *   印字（--font-type / --type） … 機械が書く欄。条件・runs・サマリ。ノートに貼り込んだ印字紙
+ *   道具（--font-ui）            … アプリ自体の操作部品
+ */
+
+:root {
+  color-scheme: light;
+
+  /* 表紙：実験ノートのクロス装。ツリーと上部バー */
+  --cover: #1c2925;
+  --cover-raised: #25352f;
+  --cover-hover: #2d4038;
+  --cover-line: #36493f;
+  --cover-ink: #e7eee8;
+  --cover-ink-muted: #9fb2a8;
+
+  /* 方眼紙：ノードのページ */
+  --paper: #f6f8f4;
+  --paper-grid: #e1eae4;
+  --paper-rule: #c3d3c9;
+  --paper-shade: #ecf1ec;
+
+  /* 万年筆のブルーブラック：人間が書いた文字 */
+  --ink: #1d2b4f;
+  --ink-muted: #56617f;
+  --ink-faint: #8d95ab;
+
+  /* 朱肉：ブレーキ（ロック・ゲート・負債）にだけ使う。装飾には使わない */
+  --shu: #d43a2c;
+  --shu-deep: #a82a1f;
+  --shu-wash: #fbe8e4;
+  --shu-on-cover: #ff7a66;
+
+  /* 貼り込んだ印字紙：機械が書いた欄 */
+  --slip: #ffffff;
+  --slip-edge: #d5dbd6;
+  --slip-shade: #f3f5f3;
+  --type: #2f3437;
+  --type-muted: #6c7479;
+
+  /* config diff（GitHub 風） */
+  --diff-del-bg: #ffebe9;
+  --diff-del-strong: #ffc9c4;
+  --diff-del-fg: #b42318;
+  --diff-add-bg: #dafbe1;
+  --diff-add-strong: #a6eab5;
+  --diff-add-fg: #116329;
+  /* env 系＝意図しないかもしれない差分。赤緑と混ざらない紫 */
+  --diff-env-bg: #efe9ff;
+  --diff-env-strong: #d6c8ff;
+  --diff-env-fg: #5b34b0;
+
+  /* 注意（対照チェック・必須キー・規約違反） */
+  --warn-bg: #fff3c4;
+  --warn-line: #e3b93c;
+  --warn-fg: #7a4f00;
+  --warn-on-cover: #f2c14e;
+
+  /* ステータス。色だけに頼らず、形（塗り・輪・印）でも区別する */
+  --status-draft: #8c9a93;
+  --status-planned: #3f6fd8;
+  --status-running: #3f6fd8;
+  --status-done: #d9930d;
+  --status-reviewed: #2e8b57;
+  --status-skipped: var(--shu);
+  --status-planned-on-cover: #86a8ff;
+  --status-done-on-cover: #f2b33d;
+  --status-reviewed-on-cover: #6fcf97;
+
+  /* 書体 */
+  --font-pen: "Klee", "Klee One", "Hiragino Mincho ProN", "Yu Mincho", serif;
+  --font-type: ui-monospace, "SF Mono", Menlo, "Osaka-Mono", monospace;
+  --font-ui: "Hiragino Sans", "Hiragino Kaku Gothic ProN", system-ui, sans-serif;
+
+  --text-xs: 0.6875rem; /* 11px 補助 */
+  --text-sm: 0.8125rem; /* 13px 道具・印字 */
+  --text-base: 0.9375rem; /* 15px */
+  --text-pen: 1.0625rem; /* 17px 人間が書く本文 */
+  --text-lg: 1.25rem; /* 20px */
+  --text-title: 1.75rem; /* 28px ノードタイトル */
+  --leading-pen: 1.9;
+  --leading-ui: 1.5;
+  --leading-type: 1.6;
+  --measure-pen: 38em; /* 人間が書く本文の最大行長（全角で約38字） */
+
+  /* 余白。方眼1マス = 20px を基準に、狭い方は 4px 刻み */
+  --grid: 20px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 72px;
+
+  /* 角。紙は角が立ち、道具は少し丸い。全部同じ半径にしない */
+  --radius-paper: 2px;
+  --radius-slip: 3px;
+  --radius-control: 6px;
+  --radius-pill: 999px;
+
+  /* 重なり：表紙 < ページ < 印字紙 < モーダル */
+  --shadow-page: -14px 0 30px -20px rgb(0 0 0 / 0.6);
+  --shadow-slip: 0 1px 0 rgb(29 43 79 / 0.05), 0 8px 16px -10px rgb(28 41 37 / 0.38);
+  --shadow-float: 0 18px 44px -14px rgb(12 20 17 / 0.55), 0 2px 6px rgb(12 20 17 / 0.18);
+
+  --z-page: 1;
+  --z-popover: 20;
+  --z-modal: 30;
+  --z-toast: 40;
+
+  /* 動き。ユーザーの操作への応答と、予測ロックの印だけ */
+  --duration-fast: 120ms;
+  --duration-normal: 220ms;
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-stamp: cubic-bezier(0.2, 1.5, 0.4, 1);
+
+  /* レイアウト */
+  --topbar-height: 46px;
+  --traffic-light-inset: 84px; /* macOS の信号機ボタンを避ける左余白 */
+  --tree-width: 340px;
+  --focus-ring: 0 0 0 2px var(--paper), 0 0 0 4px var(--status-planned);
+
+  /* ---- UI 担当が足したトークン（既存の名前は変えない） ---- */
+  /* 方眼の太線（5 マスごと）と、ページ左の余白線 */
+  --paper-grid-major: #d3e0d7;
+  --paper-margin-rule: #b9cbbf;
+  /* 印字紙を留めるマスキングテープ */
+  --tape: rgb(226 219 188 / 0.72);
+  --tape-edge: rgb(190 180 140 / 0.35);
+  /* 表紙の上のフォーカス */
+  --focus-ring-cover: 0 0 0 2px var(--cover), 0 0 0 4px var(--status-planned-on-cover);
+  /* 表紙のクロスの織り目 */
+  --cover-weave:
+    repeating-linear-gradient(0deg, rgb(255 255 255 / 0.022) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, rgb(0 0 0 / 0.07) 0 1px, transparent 1px 3px);
+  /* 印の書体（古印体の代わりに明朝の太字） */
+  --font-stamp: "Hiragino Mincho ProN", "Hiragino Mincho Pro", "Yu Mincho", serif;
+  --stamp-size: 100px;
+  --label-column: 8.5rem;
+  --page-gutter: 56px;
+  --pen-weight: 500;
+  --ink-rule: rgb(29 43 79 / 0.16);
+}

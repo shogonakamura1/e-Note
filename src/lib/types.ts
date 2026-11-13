@@ -1,0 +1,240 @@
+/**
+ * Rust バックエンドとフロントの間でやり取りする型（IPC 契約）。
+ *
+ * - ファイル上の frontmatter は snake_case だが、IPC を渡る時点で camelCase に揃える
+ *   （Rust 側は `#[serde(rename_all = "camelCase")]`）。
+ * - この型を変えるときは `src-tauri/src/model.rs` と `docs/architecture.md` も同時に直すこと。
+ */
+
+export type JsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | JsonValue[]
+  | { [key: string]: JsonValue };
+
+export type NodeStatus =
+  | "draft"
+  | "planned"
+  | "running"
+  | "done"
+  | "reviewed"
+  | "skipped";
+
+/** 結果が無いあいだだけ人間が手で切り替えられるステータス。done 以降はアプリが決める。 */
+export type ManualNodeStatus = "draft" | "planned" | "running";
+
+export type NodeType = "experiment" | "question";
+
+export type SkipTriggerType =
+  | "next_child"
+  | "presentation"
+  | "date"
+  | "after_n_nodes"
+  | "sibling_result";
+
+/** フェーズ1で選べるトリガー。 */
+export type Phase1SkipTriggerType = "next_child" | "presentation";
+
+export interface SkipInfo {
+  reason: string;
+  triggerType: SkipTriggerType;
+  createdAt: string;
+  /** 「予測とのズレ」「考察」が両方書かれて負債が解消された日時。未解消なら null。 */
+  resolvedAt: string | null;
+}
+
+export interface NodeMeta {
+  id: string;
+  title: string;
+  /** ルートは null。存在しない id を指している場合もそのまま入る（issues に警告が出る）。 */
+  parent: string | null;
+  status: NodeStatus;
+  type: NodeType;
+  createdAt: string | null;
+  /** 親から見た「次の判断」。なぜこのノードを作ったか。 */
+  rationale: string | null;
+  diffOverrideReason: string | null;
+  predictionLockedAt: string | null;
+  predictionHash: string | null;
+  predictionLate: boolean;
+  skip: SkipInfo | null;
+}
+
+/** node.md 本文の4セクション。前後の空行を除いた本文。 */
+export interface NodeSections {
+  /** ## 問い */
+  question: string;
+  /** ## 予測 */
+  prediction: string;
+  /** ## 予測とのズレ */
+  gap: string;
+  /** ## 考察 */
+  discussion: string;
+}
+
+export type SectionKey = keyof NodeSections;
+
+export interface RunData {
+  /** runs/ 直下のフォルダ名（例: seed0）。 */
+  name: string;
+  /** metrics.json が無い run は null（まだ結果が出ていない）。 */
+  metrics: Record<string, number> | null;
+  /** metrics.json が壊れている・数値以外を含むときの説明。問題なければ null。 */
+  error: string | null;
+  hasOutputs: boolean;
+}
+
+/**
+ * 予測欄の状態。
+ * - open:     結果がまだ無い。自由に編集できる
+ * - locked:   結果投入時に予測が書かれていて、いまもハッシュが一致する
+ * - missing:  予測が空のまま結果が入った（「予測なし」）
+ * - late:     結果が入った後に予測を書いた（「後付け」）
+ * - tampered: ロック後に予測本文が書き換えられている
+ */
+export type PredictionState =
+  | "open"
+  | "locked"
+  | "missing"
+  | "late"
+  | "tampered";
+
+/**
+ * 子ノードゲートの状態。
+ * - clear:    「予測とのズレ」「考察」が両方書かれている
+ * - required: どちらかが空。子を作るにはモーダルで「書く」か「理由付きスキップ」
+ * - deferred: どちらかが空だが、presentation トリガーでスキップ済み（発表準備まで再通知しない）
+ */
+export type GateState = "clear" | "required" | "deferred";
+
+export interface ExperimentNode {
+  id: string;
+  /** nodes/ 直下のフォルダ名（例: 0002-list-format）。 */
+  dirName: string;
+  meta: NodeMeta;
+  sections: NodeSections;
+  /** config.yaml の中身そのまま。ファイルが無ければ null。 */
+  configRaw: string | null;
+  /** config.yaml をパースした値。無い・壊れているときは null。 */
+  config: JsonValue | null;
+  configError: string | null;
+  /** summary.md の中身。無ければ null。 */
+  summary: string | null;
+  runs: RunData[];
+  /** figures/ 内の画像ファイル名。 */
+  figures: string[];
+  /** runs/<run>/metrics.json が1つでもある。 */
+  hasResults: boolean;
+  predictionState: PredictionState;
+  gate: GateState;
+}
+
+export interface ConfigTemplate {
+  required: string[];
+  ignoreInDiff: string[];
+  envKeys: string[];
+}
+
+export interface ProjectIssue {
+  severity: "error" | "warning";
+  nodeId: string | null;
+  /** プロジェクトルートからの相対パス。 */
+  path: string;
+  message: string;
+}
+
+export type ExperimentsMdState = "missing" | "current" | "outdated";
+
+export interface ProjectSnapshot {
+  /**
+   * バックエンドが発行する通し番号。新しいスナップショットほど大きい（プロジェクトを開き直しても増え続ける）。
+   * コマンドの応答とイベントは届く順序が保証されないので、手元より小さい番号は古いものとして捨てる。
+   */
+  revision: number;
+  /** プロジェクトフォルダの絶対パス。 */
+  root: string;
+  /** フォルダ名。 */
+  name: string;
+  template: ConfigTemplate;
+  templateExists: boolean;
+  /** id の昇順。 */
+  nodes: ExperimentNode[];
+  issues: ProjectIssue[];
+  experimentsMd: ExperimentsMdState;
+}
+
+export interface RecentProject {
+  path: string;
+  name: string;
+  openedAt: string;
+  /** フォルダがいまも存在するか。 */
+  exists: boolean;
+}
+
+export interface ParentSkipInput {
+  reason: string;
+  triggerType: Phase1SkipTriggerType;
+}
+
+export interface CreateNodeInput {
+  /** null ならルートノードを作る。 */
+  parentId: string | null;
+  title: string;
+  /** フォルダ名の後半。`^[a-z0-9][a-z0-9-]{0,39}$` */
+  slug: string;
+  nodeType: NodeType;
+  /** 次の判断（なぜこのノードを作るか）。必須。 */
+  rationale: string;
+  /** 親のゲートが required のときだけ必要。親に skip を記録してから子を作る。 */
+  parentSkip: ParentSkipInput | null;
+}
+
+export interface CreateNodeResult {
+  snapshot: ProjectSnapshot;
+  nodeId: string;
+}
+
+/** 指定したフィールドだけ更新する。rationale / diffOverrideReason は空文字で null に戻す。 */
+export interface NodeMetaPatch {
+  title?: string;
+  rationale?: string;
+  diffOverrideReason?: string;
+  status?: ManualNodeStatus;
+  nodeType?: NodeType;
+}
+
+export type BackendErrorCode =
+  | "no_project"
+  | "not_found"
+  | "invalid_input"
+  | "gate_required"
+  | "prediction_locked"
+  /** 保存の宛先（root）が、いま開いているプロジェクトと違う。何も書かれない。 */
+  | "project_changed"
+  | "already_exists"
+  | "parse"
+  | "io";
+
+/** コマンドが失敗したときに reject される値。message は画面にそのまま出せる日本語。 */
+export interface BackendError {
+  code: BackendErrorCode;
+  message: string;
+}
+
+export function isBackendError(value: unknown): value is BackendError {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as { code?: unknown }).code === "string" &&
+    typeof (value as { message?: unknown }).message === "string"
+  );
+}
+
+/** 画面に出すエラーメッセージを取り出す。 */
+export function errorMessage(value: unknown): string {
+  if (isBackendError(value)) return value.message;
+  if (value instanceof Error) return value.message;
+  return String(value);
+}

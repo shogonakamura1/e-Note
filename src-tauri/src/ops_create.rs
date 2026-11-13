@@ -1,0 +1,237 @@
+//! ノード作成（子ノードゲートと親への skip の記録を含む）。docs/architecture.md 3.4 create_node。
+
+use crate::error::{AppError, AppResult, ErrorCode};
+use crate::frontmatter::{self, FmValue};
+use crate::fsutil::{
+    atomic_write_in, is_hidden_name, is_valid_slug, leading_number, write_new_synced,
+};
+use crate::model::{
+    CreateNodeInput, CreateNodeResult, ExperimentNode, GateState, NodeMeta, NodeStatus, NodeType,
+    ParentSkipInput, ProjectSnapshot, SkipInfo, SkipTriggerType,
+};
+use crate::ops::{find_node, inherited_config, rewrite_node_md, set_keys_or_err, validate_title};
+use crate::reconcile::load_project;
+use crate::scan::{CONFIG_YAML, NODE_MD, NODES_DIR, TEMPLATE_YAML};
+use crate::sections;
+use crate::templates::DEFAULT_CONFIG_TEMPLATE;
+use std::fs;
+use std::path::Path;
+
+const MAX_NODE_NUMBER: u32 = 9999;
+
+/// 検証済みの入力。
+struct NewNode {
+    title: String,
+    slug: String,
+    rationale: String,
+    node_type: NodeType,
+}
+
+pub fn create_node(root: &Path, input: &CreateNodeInput, now: &str) -> AppResult<CreateNodeResult> {
+    let new = validate_input(input)?;
+    let snapshot = load_project(root, now)?;
+    let parent = match input.parent_id.as_deref() {
+        Some(pid) => Some(check_parent(&snapshot, pid)?),
+        None => None,
+    };
+    let skip = match parent {
+        Some(p) if p.gate == GateState::Required => {
+            Some(skip_for_parent(p, input.parent_skip.as_ref(), now)?)
+        }
+        _ => None,
+    };
+    if parent.is_none() {
+        ensure_project_files(root)?;
+    }
+    let nodes_dir = root.join(NODES_DIR);
+    fs::create_dir_all(&nodes_dir).map_err(|e| AppError::io("作成", &nodes_dir, e))?;
+    let id = next_id(&nodes_dir)?;
+    let config = match new.node_type {
+        NodeType::Experiment => Some(inherited_config(root, parent)?),
+        NodeType::Question => None,
+    };
+    let node_md = render_node_md(&id, &new, parent.map(|p| p.id.as_str()), now);
+    let dir_name = format!("{id}-{}", new.slug);
+    write_node_dir(&nodes_dir, &dir_name, &node_md, config.as_deref())?;
+    if let (Some(p), Some(skip)) = (parent, skip)
+        && let Err(e) = record_parent_skip(root, p, &skip)
+    {
+        // 子だけ残ると「スキップの記録なしで子ができた」状態になるので取り消す。
+        let rollback = fs::remove_dir_all(nodes_dir.join(&dir_name));
+        return Err(match rollback {
+            Ok(()) => e,
+            Err(re) => AppError::new(
+                e.code,
+                format!(
+                    "{}（作りかけの {dir_name} も消せませんでした: {re}）",
+                    e.message
+                ),
+            ),
+        });
+    }
+    Ok(CreateNodeResult {
+        snapshot: load_project(root, now)?,
+        node_id: id,
+    })
+}
+
+fn validate_input(input: &CreateNodeInput) -> AppResult<NewNode> {
+    let title = validate_title(&input.title)?;
+    if !is_valid_slug(&input.slug) {
+        return Err(AppError::invalid(
+            "スラッグは小文字英数字とハイフンで、先頭は英数字、40 文字以内にしてください（例: temp-low）。",
+        ));
+    }
+    let rationale = input.rationale.trim();
+    if rationale.is_empty() {
+        return Err(AppError::invalid(
+            "「次の判断」（なぜこのノードを作るか）を書いてください。",
+        ));
+    }
+    let node_type = NodeType::parse(&input.node_type)
+        .ok_or_else(|| AppError::invalid(format!("種別「{}」はありません。", input.node_type)))?;
+    Ok(NewNode {
+        title,
+        slug: input.slug.clone(),
+        rationale: rationale.to_string(),
+        node_type,
+    })
+}
+
+fn check_parent<'a>(snapshot: &'a ProjectSnapshot, pid: &str) -> AppResult<&'a ExperimentNode> {
+    let parent = find_node(snapshot, pid)?;
+    if parent.meta.node_type == NodeType::Question {
+        return Err(AppError::invalid(
+            "疑問ノードの下には子ノードを作れません。先に「実験にする」を選んでください。",
+        ));
+    }
+    Ok(parent)
+}
+
+/// 親のゲートが required のとき、記録する skip を作る。入力が無ければ gate_required。
+fn skip_for_parent(
+    parent: &ExperimentNode,
+    input: Option<&ParentSkipInput>,
+    now: &str,
+) -> AppResult<SkipInfo> {
+    let Some(input) = input else {
+        return Err(AppError::new(
+            ErrorCode::GateRequired,
+            format!(
+                "親ノード {} の「予測とのズレ」「考察」がまだ空です。書くか、理由を付けてスキップしてください。",
+                parent.id
+            ),
+        ));
+    };
+    let reason = input.reason.trim();
+    if reason.is_empty() {
+        return Err(AppError::invalid("スキップする理由を書いてください。"));
+    }
+    let trigger = SkipTriggerType::parse_phase1(&input.trigger_type).ok_or_else(|| {
+        AppError::invalid(
+            "再通知のタイミングは「次の子ノード作成時」か「発表準備のとき」から選んでください。",
+        )
+    })?;
+    Ok(SkipInfo {
+        reason: reason.to_string(),
+        trigger_type: trigger,
+        created_at: now.to_string(),
+        resolved_at: None,
+        trigger_raw: trigger.as_str().to_string(),
+    })
+}
+
+/// 親に skip を書く（前の skip は上書き）。status は読み直しの reconcile が決める
+/// （結果が入っていれば skipped、まだなら人間が選んだまま）。
+fn record_parent_skip(root: &Path, parent: &ExperimentNode, skip: &SkipInfo) -> AppResult<()> {
+    let updates: Vec<(&str, FmValue)> = vec![("skip", frontmatter::skip_value(Some(skip)))];
+    rewrite_node_md(root, parent, |text| set_keys_or_err(text, &updates))
+}
+
+/// ルートを作るとき：config.template.yaml が無ければ既定の内容で作る。
+fn ensure_project_files(root: &Path) -> AppResult<()> {
+    let path = root.join(TEMPLATE_YAML);
+    if path.exists() {
+        return Ok(());
+    }
+    atomic_write_in(root, &path, DEFAULT_CONFIG_TEMPLATE.as_bytes())
+}
+
+/// `nodes/` 内のフォルダ名先頭 4 桁の最大値 + 1（読めなかったフォルダも数える）。
+fn next_id(nodes_dir: &Path) -> AppResult<String> {
+    let read = fs::read_dir(nodes_dir).map_err(|e| AppError::io("読み込み", nodes_dir, e))?;
+    let mut max = 0;
+    for entry in read {
+        let entry = entry.map_err(|e| AppError::io("読み込み", nodes_dir, e))?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if is_hidden_name(&name) || !entry.path().is_dir() {
+            continue;
+        }
+        max = max.max(leading_number(&name).unwrap_or(0));
+    }
+    if max >= MAX_NODE_NUMBER {
+        return Err(AppError::invalid(
+            "ノード番号が 9999 に達したため、これ以上作れません。",
+        ));
+    }
+    Ok(format!("{:04}", max + 1))
+}
+
+fn render_node_md(id: &str, new: &NewNode, parent: Option<&str>, now: &str) -> String {
+    let meta = NodeMeta {
+        id: id.to_string(),
+        title: new.title.clone(),
+        parent: parent.map(str::to_string),
+        status: NodeStatus::Draft,
+        node_type: new.node_type,
+        created_at: Some(now.to_string()),
+        rationale: Some(new.rationale.clone()),
+        diff_override_reason: None,
+        prediction_locked_at: None,
+        prediction_hash: None,
+        prediction_late: false,
+        skip: None,
+    };
+    format!(
+        "{}{}",
+        frontmatter::render_new(&meta, "\n"),
+        sections::empty_body("\n")
+    )
+}
+
+/// `nodes/.tmp-<id>-<slug>/` に書いてから rename する。
+fn write_node_dir(
+    nodes_dir: &Path,
+    dir_name: &str,
+    node_md: &str,
+    config: Option<&[u8]>,
+) -> AppResult<()> {
+    let final_dir = nodes_dir.join(dir_name);
+    if final_dir.exists() {
+        return Err(AppError::new(
+            ErrorCode::AlreadyExists,
+            format!("{dir_name} はすでにあります。別のスラッグにしてください。"),
+        ));
+    }
+    let tmp = nodes_dir.join(format!(".tmp-{dir_name}"));
+    if tmp.exists() {
+        fs::remove_dir_all(&tmp).map_err(|e| AppError::io("削除", &tmp, e))?;
+    }
+    let result = fill_dir(&tmp, node_md, config).and_then(|()| {
+        fs::rename(&tmp, &final_dir).map_err(|e| AppError::io("作成", &final_dir, e))
+    });
+    if result.is_err() {
+        // 一時フォルダの後始末。本来のエラーを返すので、ここの失敗は無視してよい。
+        let _ = fs::remove_dir_all(&tmp);
+    }
+    result
+}
+
+fn fill_dir(dir: &Path, node_md: &str, config: Option<&[u8]>) -> AppResult<()> {
+    fs::create_dir(dir).map_err(|e| AppError::io("作成", dir, e))?;
+    write_new_synced(&dir.join(NODE_MD), node_md.as_bytes(), None)?;
+    if let Some(bytes) = config {
+        write_new_synced(&dir.join(CONFIG_YAML), bytes, None)?;
+    }
+    Ok(())
+}

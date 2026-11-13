@@ -1,0 +1,107 @@
+/**
+ * ノードのページ（方眼紙）。上から：見出し → 判断理由 → スキップの記録 → 問い → 予測 → 条件 →
+ * 結果の境界線 → 結果 → 予測とのズレ → 考察 → この先。docs/architecture.md 6.5。
+ *
+ * ノードやプロジェクトが変わったら key で丸ごと作り直し、各欄の下書きを持ち越さない（切り替え前に保存は済ませている）。
+ * 保存は、このページを描いた時点のプロジェクト（root）宛てに送る。切り替えの瞬間に残っていた保存が
+ * 別プロジェクトの同じ id のノードへ届かないようにするため。
+ */
+import { useMemo } from "react";
+import { api } from "../../lib/api";
+import type { ExperimentNode, NodeMetaPatch, ProjectSnapshot, SectionKey } from "../../lib/types";
+import { deriveProject } from "../../hooks/useProjectDerived";
+import { useProjectStore } from "../../state/projectStore";
+import { ConfigRow } from "../config-diff/ConfigRow";
+import { SECTION_LABELS, sectionFieldId } from "../ui/format";
+import { NextRow } from "./NextRow";
+import { NodeHeader } from "./NodeHeader";
+import { PageRow } from "./PageRow";
+import { PenField } from "./PenField";
+import { PredictionRow } from "./PredictionRow";
+import { RationaleRow } from "./RationaleRow";
+import { ResultsBoundary, ResultsRow } from "./results/ResultsSection";
+import { SkipBand } from "./SkipBand";
+
+export interface NodePageProps {
+  snapshot: ProjectSnapshot;
+  node: ExperimentNode;
+}
+
+const apply = (snapshot: ProjectSnapshot) => useProjectStore.getState().applySnapshot(snapshot);
+
+function useSavers(root: string, nodeId: string) {
+  return useMemo(
+    () => ({
+      section: (section: SectionKey) => async (value: string) =>
+        apply(await api.saveSection(root, nodeId, section, value)),
+      meta: async (patch: NodeMetaPatch) => apply(await api.updateNodeMeta(root, nodeId, patch)),
+      summary: async (content: string) => apply(await api.saveSummary(root, nodeId, content)),
+      config: async (content: string) => apply(await api.saveConfig(root, nodeId, content)),
+    }),
+    [root, nodeId],
+  );
+}
+
+interface SectionRowProps {
+  node: ExperimentNode;
+  section: Exclude<SectionKey, "prediction">;
+  placeholder: string;
+  onSave: (value: string) => Promise<void>;
+  note?: string;
+}
+
+function SectionRow({ node, section, placeholder, onSave, note }: SectionRowProps) {
+  return (
+    <PageRow label={SECTION_LABELS[section]} voice="pen" note={note} htmlFor={sectionFieldId(section)}>
+      <PenField fieldId={sectionFieldId(section)} label={SECTION_LABELS[section]} remote={node.sections[section]} onSave={onSave} placeholder={placeholder} />
+    </PageRow>
+  );
+}
+
+export function NodePage({ snapshot, node }: NodePageProps) {
+  const { tree, byId, diffs } = deriveProject(snapshot);
+  const treeNode = tree.byId.get(node.id);
+  const parent = treeNode?.parentId ? byId.get(treeNode.parentId) ?? null : null;
+  const save = useSavers(snapshot.root, node.id);
+  const isQuestion = node.meta.type === "question";
+  const hasAfter = node.hasResults;
+
+  return (
+    <article className={`node-page ${isQuestion ? "node-page--question" : ""}`} aria-label={`${node.id} ${node.meta.title}`}>
+      <NodeHeader node={node} saveMeta={save.meta} />
+      <RationaleRow node={node} parent={parent} isOrphan={treeNode?.isOrphan ?? false} onSave={(v) => save.meta({ rationale: v })} />
+      <SkipBand node={node} />
+      <SectionRow node={node} section="question" onSave={save.section("question")} placeholder="この実験で何を確かめるか。1 文で。" />
+      {isQuestion ? null : <PredictionRow node={node} onSave={save.section("prediction")} />}
+      <ConfigRow
+        node={node}
+        parent={parent}
+        diff={diffs.get(node.id) ?? null}
+        template={snapshot.template}
+        onSaveConfig={save.config}
+        onSaveReason={(v) => save.meta({ diffOverrideReason: v })}
+      />
+      {isQuestion ? null : (
+        <>
+          <ResultsBoundary node={node} />
+          <ResultsRow node={node} onSaveSummary={save.summary} />
+          <SectionRow
+            node={node}
+            section="gap"
+            onSave={save.section("gap")}
+            note={hasAfter ? undefined : "結果が入ってから"}
+            placeholder="当たった／外れた／部分的。どこが予測と違ったか。"
+          />
+          <SectionRow
+            node={node}
+            section="discussion"
+            onSave={save.section("discussion")}
+            note={hasAfter ? undefined : "結果が入ってから"}
+            placeholder="なぜそうなったと考えるか。次に何を切り分けたいか。"
+          />
+        </>
+      )}
+      <NextRow node={node} tree={tree} />
+    </article>
+  );
+}

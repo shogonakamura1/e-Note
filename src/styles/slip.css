@@ -1,0 +1,660 @@
+/* 印字の声：機械が書いた欄。白い紙片をノートに貼り込み、マスキングテープで留めたもの */
+
+.slip {
+  position: relative;
+  max-width: 720px;
+  margin-bottom: 18px;
+  padding: 10px 16px 14px;
+  border: 1px solid var(--slip-edge);
+  border-radius: var(--radius-slip);
+  background: var(--slip);
+  color: var(--type);
+  box-shadow: var(--shadow-slip);
+  font-family: var(--font-type);
+  font-size: var(--text-sm);
+  line-height: var(--leading-type);
+}
+
+.slip:last-child {
+  margin-bottom: 0;
+}
+
+/* テープ：左上を斜めに 1 枚 */
+.slip::before {
+  content: "";
+  position: absolute;
+  top: -9px;
+  left: 22px;
+  width: 54px;
+  height: 17px;
+  background: var(--tape);
+  border-left: 1px dashed var(--tape-edge);
+  border-right: 1px dashed var(--tape-edge);
+  transform: rotate(-3deg);
+  pointer-events: none;
+}
+
+.slip--runs::before {
+  left: auto;
+  right: 26px;
+  transform: rotate(4deg);
+}
+
+.slip__caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: 0 -16px 10px;
+  padding: 0 16px 8px;
+  border-bottom: 1px dashed var(--slip-edge);
+  color: var(--type-muted);
+  font-size: var(--text-xs);
+  letter-spacing: 0.02em;
+}
+
+.slip__action {
+  padding: 3px 8px;
+  border: 1px solid var(--slip-edge);
+  border-radius: 4px;
+  background: var(--slip);
+  color: var(--type-muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+}
+
+.slip__action:hover {
+  border-color: var(--type-muted);
+  color: var(--type);
+}
+
+.slip__empty {
+  color: var(--type-muted);
+  font-family: var(--font-ui);
+}
+
+.slip__error,
+.config-editor__error {
+  margin-bottom: 8px;
+  color: var(--diff-del-fg);
+  font-family: var(--font-ui);
+  font-weight: 600;
+}
+
+.slip__raw {
+  overflow: auto;
+  max-height: 320px;
+  margin: 0;
+  padding: 8px;
+  background: var(--slip-shade);
+  font-size: var(--text-xs);
+  white-space: pre-wrap;
+}
+
+/* ---- config diff ---- */
+
+.diff-list {
+  display: grid;
+  gap: 3px;
+}
+
+.diff-entry {
+  display: grid;
+  grid-template-columns: 2.6em minmax(9em, max-content) minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: 12px;
+  padding: 4px 8px;
+  border-left: 3px solid transparent;
+  border-radius: 0 2px 2px 0;
+}
+
+.diff-entry--changed {
+  border-left-color: var(--type-muted);
+}
+
+.diff-entry--added {
+  border-left-color: var(--diff-add-fg);
+  background: var(--diff-add-bg);
+}
+
+.diff-entry--removed {
+  border-left-color: var(--diff-del-fg);
+  background: var(--diff-del-bg);
+}
+
+.diff-entry--removed .diff-key,
+.diff-entry--removed .diff-value {
+  text-decoration: line-through;
+  text-decoration-color: var(--diff-del-fg);
+  color: var(--diff-del-fg);
+}
+
+.diff-entry--class-env {
+  border-left-color: var(--diff-env-fg);
+  background: var(--diff-env-bg);
+}
+
+.diff-entry--class-ignored {
+  opacity: 0.55;
+}
+
+.diff-kind {
+  color: var(--type-muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.diff-entry--class-env .diff-kind {
+  color: var(--diff-env-fg);
+}
+
+.diff-key {
+  color: var(--type);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.diff-entry__values {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.diff-value {
+  padding: 0 5px;
+  border-radius: 2px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.diff-value--old {
+  background: var(--diff-del-bg);
+  color: var(--diff-del-fg);
+  box-shadow: inset 0 0 0 1px var(--diff-del-strong);
+}
+
+.diff-value--new {
+  background: var(--diff-add-bg);
+  color: var(--diff-add-fg);
+  box-shadow: inset 0 0 0 1px var(--diff-add-strong);
+}
+
+.diff-entry--class-env .diff-value--old,
+.diff-entry--class-env .diff-value--new {
+  background: var(--slip);
+  box-shadow: inset 0 0 0 1px var(--diff-env-strong);
+}
+
+.diff-entry--class-env .diff-value--new {
+  color: var(--diff-env-fg);
+  font-weight: 600;
+}
+
+.diff-entry--added .diff-value--new {
+  background: transparent;
+  box-shadow: none;
+}
+
+.diff-value--same {
+  padding: 0;
+  color: var(--type-muted);
+}
+
+.diff-value.is-multiline {
+  display: block;
+}
+
+.diff-arrow {
+  color: var(--type-muted);
+  font-family: var(--font-ui);
+}
+
+.diff-tag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 6px;
+  border-radius: 2px;
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.diff-tag {
+  vertical-align: 1px;
+  line-height: 16px;
+}
+
+.diff-tag--env {
+  background: var(--diff-env-strong);
+  color: var(--diff-env-fg);
+}
+
+.diff-tag--ignored {
+  background: var(--slip-shade);
+  color: var(--type-muted);
+}
+
+.diff-entry__lines {
+  grid-column: 1 / -1;
+  margin-top: 6px;
+}
+
+.diff-entry:has(.diff-entry__lines) {
+  grid-template-columns: 2.6em minmax(0, 1fr);
+}
+
+.line-diff {
+  overflow: hidden;
+  border: 1px solid var(--slip-edge);
+  border-radius: 2px;
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.line-diff__line {
+  display: grid;
+  grid-template-columns: 1.8em minmax(0, 1fr);
+}
+
+.line-diff__sign {
+  color: var(--type-muted);
+  text-align: center;
+  user-select: none;
+}
+
+.line-diff__text {
+  padding-right: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.line-diff__line--removed {
+  background: var(--diff-del-bg);
+  color: var(--diff-del-fg);
+}
+
+.line-diff__line--added {
+  background: var(--diff-add-bg);
+  color: var(--diff-add-fg);
+}
+
+.line-diff__line--removed .line-diff__sign,
+.line-diff__line--added .line-diff__sign {
+  color: inherit;
+}
+
+.line-diff__line--context {
+  color: var(--type-muted);
+}
+
+.line-diff__mark {
+  border-radius: 2px;
+  color: inherit;
+}
+
+.line-diff__line--removed .line-diff__mark {
+  background: var(--diff-del-strong);
+}
+
+.line-diff__line--added .line-diff__mark {
+  background: var(--diff-add-strong);
+}
+
+.diff-unchanged {
+  margin-top: 10px;
+}
+
+.diff-unchanged__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px 3px 2px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--type-muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+}
+
+.diff-unchanged__toggle:hover {
+  color: var(--type);
+}
+
+.diff-unchanged__chevron {
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform var(--duration-fast) ease;
+}
+
+.diff-unchanged__toggle[aria-expanded="true"] .diff-unchanged__chevron {
+  transform: rotate(45deg);
+}
+
+.diff-list--unchanged {
+  margin-top: 6px;
+}
+
+.diff-list--unchanged .diff-entry,
+.diff-entry--listing {
+  grid-template-columns: minmax(10em, max-content) minmax(0, 1fr);
+  padding: 2px 8px;
+}
+
+/* ---- 対照チェック ---- */
+
+.control-band {
+  max-width: 720px;
+  margin-bottom: 16px;
+  padding: 10px 14px 6px;
+  border-left: 3px solid var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+  font-size: var(--text-sm);
+}
+
+.control-band.is-settled {
+  border-left-color: var(--paper-rule);
+  background: transparent;
+  color: var(--ink-muted);
+}
+
+.control-band__head {
+  font-weight: 700;
+  line-height: 1.6;
+}
+
+.control-band.is-settled .control-band__head {
+  font-weight: 600;
+  font-size: var(--text-xs);
+}
+
+.control-band__env {
+  display: block;
+  color: var(--diff-env-fg);
+  font-weight: 600;
+}
+
+.control-band__label {
+  display: block;
+  margin: 8px 0 0;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+.control-band .pen-field::before {
+  left: -17px;
+}
+
+.config-missing {
+  max-width: 720px;
+  margin-bottom: 12px;
+  color: var(--warn-fg);
+  font-size: var(--text-xs);
+}
+
+.config-missing code {
+  margin-left: 6px;
+  padding: 1px 5px;
+  background: var(--warn-bg);
+}
+
+/* ---- 編集欄（生テキスト） ---- */
+
+.config-editor__warn {
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+}
+
+.config-editor__input,
+.summary-editor__input {
+  display: block;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--slip-edge);
+  border-radius: 2px;
+  background: var(--slip-shade);
+  color: var(--type);
+  font-family: var(--font-type);
+  font-size: 12.5px;
+  line-height: 1.65;
+  resize: none;
+  overflow: hidden;
+  tab-size: 2;
+}
+
+.config-editor__input:focus-visible,
+.summary-editor__input:focus-visible {
+  border-color: var(--status-planned);
+  border-radius: 2px;
+  box-shadow: 0 0 0 3px rgb(63 111 216 / 0.14);
+}
+
+.config-editor__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: 10px;
+}
+
+/* ---- runs の表 ---- */
+
+.runs-table__wrap {
+  overflow-x: auto;
+}
+
+.runs-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.runs-table th,
+.runs-table td {
+  padding: 4px 10px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.runs-table thead th {
+  border-bottom: 1px solid var(--type);
+  color: var(--type-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.runs-table tbody th {
+  font-weight: 500;
+}
+
+.runs-table tbody tr + tr {
+  border-top: 1px dotted var(--slip-edge);
+}
+
+.runs-table .is-num {
+  text-align: right;
+}
+
+.runs-table tfoot th,
+.runs-table tfoot td {
+  border-top: 1.5px double var(--type);
+  padding-top: 6px;
+  font-weight: 700;
+}
+
+.runs-table__std {
+  font-weight: 400;
+  color: var(--type-muted);
+}
+
+.runs-table__n {
+  display: block;
+  color: var(--type-muted);
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.runs-table tr.is-pending {
+  color: var(--type-muted);
+  font-style: italic;
+}
+
+.runs-table__flag {
+  margin-left: 6px;
+  padding: 0 4px;
+  border: 1px solid var(--slip-edge);
+  font-family: var(--font-ui);
+  font-size: 10px;
+  font-style: normal;
+}
+
+.runs-table__flag--error {
+  border-color: var(--diff-del-fg);
+  color: var(--diff-del-fg);
+}
+
+.runs-table__errors {
+  margin-top: 8px;
+  color: var(--diff-del-fg);
+  font-size: var(--text-xs);
+}
+
+/* ---- summary.md ---- */
+
+.markdown {
+  font-size: 12.5px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+
+.markdown > * + * {
+  margin-top: 0.6em;
+}
+
+.markdown h1,
+.markdown h2,
+.markdown h3,
+.markdown h4 {
+  margin: 0.8em 0 0.2em;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.markdown h1:first-child,
+.markdown h2:first-child {
+  margin-top: 0;
+}
+
+.markdown ul,
+.markdown ol {
+  padding-left: 1.4em;
+  list-style: disc;
+}
+
+.markdown ol {
+  list-style: decimal;
+}
+
+.markdown table {
+  border-collapse: collapse;
+}
+
+.markdown th,
+.markdown td {
+  padding: 2px 8px;
+  border: 1px solid var(--slip-edge);
+}
+
+.markdown pre {
+  overflow: auto;
+  padding: 8px;
+  background: var(--slip-shade);
+}
+
+.markdown blockquote {
+  margin: 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--slip-edge);
+  color: var(--type-muted);
+}
+
+.md-link {
+  color: var(--status-planned);
+  text-decoration: underline dotted;
+  cursor: help;
+}
+
+.md-image {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px dashed var(--slip-edge);
+  color: var(--type-muted);
+  font-size: var(--text-xs);
+}
+
+/* ---- 図 ---- */
+
+.figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.figures__item {
+  display: grid;
+  gap: 4px;
+  width: 168px;
+}
+
+.figures__button {
+  display: block;
+  width: 168px;
+  height: 112px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--slip-edge);
+  border-radius: 2px;
+  background: var(--slip-shade);
+}
+
+.figures__button img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transition: transform var(--duration-normal) var(--ease-out-expo);
+}
+
+.figures__button:hover img {
+  transform: scale(1.04);
+}
+
+.figures__name {
+  overflow: hidden;
+  color: var(--type-muted);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.figures__zoomed {
+  display: block;
+  max-width: 100%;
+  max-height: 70vh;
+  margin: 0 auto;
+}
+
+.control-band .pen-field.is-empty .pen-input {
+  min-height: calc(var(--text-pen) * var(--leading-pen));
+}

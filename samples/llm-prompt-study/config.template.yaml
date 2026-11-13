@@ -1,0 +1,10 @@
+required:
+  - model.name
+  - generation.temperature
+  - data.dataset
+  - eval.metric
+ignore_in_diff:
+  - run.seeds
+env_keys:
+  - env.git_commit
+  - env.libs

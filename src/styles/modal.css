@@ -1,0 +1,339 @@
+/* モーダル：ノートから切り取った 1 枚。ブレーキの場面は上端に朱の帯 */
+
+.modal {
+  width: min(560px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100vh - 48px);
+  margin: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  overflow: visible;
+}
+
+.modal--lg {
+  width: min(880px, calc(100vw - 32px));
+}
+
+.modal::backdrop {
+  background: rgb(12 20 17 / 0.5);
+  backdrop-filter: blur(1.5px);
+}
+
+.modal[open] .modal__sheet {
+  animation: sheet-in var(--duration-normal) var(--ease-out-expo);
+}
+
+.modal[open]::backdrop {
+  animation: fade-in var(--duration-normal) ease;
+}
+
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.modal__sheet {
+  position: relative;
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  border-radius: var(--radius-paper);
+  background-color: var(--paper);
+  background-image:
+    linear-gradient(to right, rgb(225 234 228 / 0.55) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(225 234 228 / 0.55) 1px, transparent 1px);
+  background-size: var(--grid) var(--grid);
+  box-shadow: var(--shadow-float);
+}
+
+.modal--brake .modal__sheet {
+  border-top: 5px solid var(--shu);
+}
+
+.modal__header {
+  position: relative;
+  padding: 22px 56px 4px 28px;
+}
+
+.modal__eyebrow {
+  margin-bottom: 4px;
+  color: var(--ink-faint);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.modal--brake .modal__eyebrow {
+  color: var(--shu-deep);
+}
+
+.modal__title {
+  color: var(--ink);
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.modal__close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink-faint);
+}
+
+.modal__close:hover {
+  background: var(--paper-shade);
+  color: var(--ink);
+}
+
+.modal__body {
+  padding: 12px 28px 24px;
+  font-size: var(--text-sm);
+}
+
+.modal__text {
+  color: var(--ink-muted);
+  line-height: 1.75;
+}
+
+.modal__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--paper-rule);
+}
+
+/* ---- ゲート ---- */
+
+.gate__lead {
+  color: var(--ink);
+  font-size: var(--text-base);
+  line-height: 1.75;
+}
+
+.gate__checklist {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--paper-rule);
+  border-radius: var(--radius-slip);
+  background: var(--slip);
+}
+
+.gate__checklist li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-pen);
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.gate__checklist li.is-missing {
+  color: var(--shu-deep);
+}
+
+.gate__checklist li.is-done {
+  color: var(--ink-faint);
+}
+
+.gate__box {
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+}
+
+.gate__checklist li.is-done .gate__box {
+  background:
+    linear-gradient(45deg, transparent 44%, currentColor 44% 56%, transparent 56%),
+    linear-gradient(-45deg, transparent 44%, currentColor 44% 56%, transparent 56%);
+}
+
+.gate__note {
+  margin-top: 10px;
+  color: var(--ink-muted);
+  line-height: 1.7;
+}
+
+.gate__debt {
+  margin-top: 14px;
+  color: var(--ink-muted);
+  font-size: var(--text-xs);
+}
+
+.gate__debt strong {
+  margin: 0 2px;
+  color: var(--ink-muted);
+  font-family: var(--font-type);
+  font-size: var(--text-base);
+}
+
+.gate__debt.is-owing strong {
+  color: var(--shu);
+}
+
+.trigger-choice {
+  margin-top: var(--space-5);
+}
+
+.skip-form__note,
+.create-form__note,
+.create-form__skip {
+  margin-top: 14px;
+  color: var(--ink-faint);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+
+.create-form__skip {
+  margin: 0 0 14px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--shu);
+  background: var(--shu-wash);
+  color: var(--shu-deep);
+}
+
+/* ---- 書き出し ---- */
+
+.export__lead {
+  color: var(--ink-muted);
+  line-height: 1.7;
+}
+
+.export-path {
+  margin: 14px 0;
+  padding: 6px 0;
+  border: 1px solid var(--paper-rule);
+  border-radius: var(--radius-slip);
+  background: var(--slip);
+}
+
+.export-path__item {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 6px 14px 6px 32px;
+}
+
+.export-path__item::before {
+  content: "";
+  position: absolute;
+  left: 15px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--paper-rule);
+}
+
+.export-path__item::after {
+  content: "";
+  position: absolute;
+  left: 11px;
+  top: 13px;
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid var(--ink-muted);
+  border-radius: 50%;
+  background: var(--slip);
+}
+
+.export-path__item.is-owing::after {
+  border-color: var(--shu);
+  background: var(--shu);
+}
+
+.export-path__link {
+  display: inline-flex;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+}
+
+.export-path__link:hover .export-path__title {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.export-path__id {
+  color: var(--ink-muted);
+  font-family: var(--font-type);
+  font-size: var(--text-xs);
+}
+
+.export-path__title {
+  font-family: var(--font-pen);
+  font-weight: 600;
+}
+
+.export-path__missing {
+  color: var(--shu-deep);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+.export__warn {
+  padding: 10px 12px;
+  border-left: 3px solid var(--shu);
+  background: var(--shu-wash);
+  color: var(--shu-deep);
+  line-height: 1.65;
+}
+
+.export__ok {
+  color: var(--ink-muted);
+}
+
+/* ---- 終了の確認 ---- */
+
+.exit-list {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius-slip);
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+  line-height: 1.6;
+}
+
+.exit-list__item {
+  position: relative;
+  padding-left: 14px;
+}
+
+.exit-list__item::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.62em;
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  background: var(--warn-line);
+}

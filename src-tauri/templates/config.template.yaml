@@ -1,0 +1,10 @@
+required:          # 空だとアプリが警告するキー（ドット区切り）
+  - model.name
+  - generation.temperature
+  - data.dataset
+  - eval.metric
+ignore_in_diff:    # 対照チェックの変更数に数えないキー
+  - run.seeds
+env_keys:          # 「意図しない差分」として別色にするキー
+  - env.git_commit
+  - env.libs

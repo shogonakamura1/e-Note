@@ -1,0 +1,170 @@
+/* 開始画面：クロス装の表紙に貼った白いラベル */
+
+.welcome {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 100%;
+  overflow: auto;
+  padding: 64px 24px;
+  background-color: var(--cover);
+  background-image:
+    radial-gradient(ellipse at 30% 20%, rgb(255 255 255 / 0.04), transparent 60%),
+    var(--cover-weave);
+}
+
+/* 背表紙の帯 */
+.welcome::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 44px;
+  background: linear-gradient(90deg, rgb(0 0 0 / 0.28), rgb(0 0 0 / 0.08) 70%, rgb(255 255 255 / 0.04));
+  pointer-events: none;
+}
+
+.welcome__drag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--topbar-height);
+}
+
+.welcome__label {
+  position: relative;
+  width: min(560px, 100%);
+  padding: 40px 44px 34px;
+  border-radius: 3px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.4) inset,
+    0 22px 50px -24px rgb(0 0 0 / 0.75),
+    0 2px 4px rgb(0 0 0 / 0.25);
+}
+
+/* ラベルの二重罫 */
+.welcome__label::before {
+  content: "";
+  position: absolute;
+  inset: 10px;
+  border: 1px solid var(--paper-rule);
+  outline: 3px double var(--paper-rule);
+  outline-offset: -7px;
+  pointer-events: none;
+}
+
+.welcome__kicker {
+  color: var(--ink-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+}
+
+.welcome__title {
+  margin: 6px 0 14px;
+  font-family: var(--font-pen);
+  font-size: 46px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+}
+
+.welcome__lead {
+  margin-bottom: 26px;
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+  line-height: 1.85;
+}
+
+.recent {
+  margin-top: 30px;
+  padding-top: 18px;
+  border-top: 1px solid var(--paper-rule);
+}
+
+.recent__title {
+  margin-bottom: 8px;
+  color: var(--ink-muted);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.recent__empty {
+  color: var(--ink-faint);
+  font-size: var(--text-sm);
+}
+
+.recent__list {
+  display: grid;
+}
+
+.recent__item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 2px 0;
+  border-bottom: 1px dotted var(--paper-rule);
+}
+
+.recent__open {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  padding: 8px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  text-align: left;
+}
+
+.recent__open:hover:not(:disabled) {
+  background: var(--paper-shade);
+}
+
+.recent__name {
+  font-family: var(--font-pen);
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.recent__path {
+  overflow: hidden;
+  color: var(--ink-faint);
+  font-family: var(--font-type);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recent__date {
+  color: var(--ink-faint);
+  font-family: var(--font-type);
+  font-size: var(--text-xs);
+}
+
+.recent__forget {
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: var(--ink-faint);
+  font-size: var(--text-xs);
+}
+
+.recent__forget:hover {
+  border-color: var(--paper-rule);
+  color: var(--ink);
+}
+
+.recent__item.is-missing .recent__name,
+.recent__item.is-missing .recent__date {
+  color: var(--ink-faint);
+  text-decoration: line-through;
+  text-decoration-color: var(--paper-rule);
+}

@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="cover" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2d4239"/>
+      <stop offset="1" stop-color="#16211d"/>
+    </linearGradient>
+    <clipPath id="shape">
+      <rect x="100" y="100" width="824" height="824" rx="185"/>
+    </clipPath>
+    <clipPath id="label">
+      <rect x="318" y="236" width="470" height="300" rx="10"/>
+    </clipPath>
+  </defs>
+
+  <!-- 表紙 -->
+  <g clip-path="url(#shape)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#cover)"/>
+    <!-- 背（クロス装の継ぎ目） -->
+    <rect x="100" y="100" width="132" height="824" fill="#111a17"/>
+    <rect x="232" y="100" width="6" height="824" fill="#3b5247"/>
+  </g>
+
+  <!-- 題箋：方眼紙のラベル -->
+  <rect x="318" y="236" width="470" height="300" rx="10" fill="#f6f8f4"/>
+  <g clip-path="url(#label)" stroke="#cfdcd4" stroke-width="3">
+    <path d="M318 296H788M318 356H788M318 416H788M318 476H788"/>
+    <path d="M378 236V536M438 236V536M498 236V536M558 236V536M618 236V536M678 236V536M738 236V536"/>
+  </g>
+  <!-- ペンの書き込み -->
+  <g stroke="#1d2b4f" stroke-width="16" stroke-linecap="round" fill="none">
+    <path d="M362 326H640"/>
+    <path d="M362 386H712"/>
+    <path d="M362 446H548"/>
+  </g>
+
+  <!-- 日付印 -->
+  <g transform="rotate(-11 668 640)" fill="none" stroke="#d43a2c" stroke-width="24">
+    <circle cx="668" cy="640" r="158"/>
+    <path d="M522 592H814M522 688H814"/>
+  </g>
+</svg>

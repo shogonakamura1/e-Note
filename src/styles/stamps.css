@@ -1,0 +1,91 @@
+/* 印：主役は予測ロックの日付印。押された瞬間に 1 回だけ動く */
+
+.date-stamp {
+  display: block;
+  margin: -4px -4px 0 0;
+  width: var(--stamp-size);
+  height: var(--stamp-size);
+  color: var(--shu);
+  opacity: 0.9;
+  mix-blend-mode: multiply;
+  --rot: -9deg;
+  transform: rotate(var(--rot));
+  transform-origin: 50% 60%;
+}
+
+.date-stamp__ink {
+  stroke: currentColor;
+  fill: currentColor;
+}
+
+.date-stamp__ink circle {
+  fill: none;
+}
+
+.date-stamp__ink text {
+  stroke: none;
+  text-anchor: middle;
+}
+
+.date-stamp__word {
+  font-family: var(--font-stamp);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 3px;
+}
+
+.date-stamp__date {
+  font-family: var(--font-type);
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  dominant-baseline: middle;
+}
+
+.corner-stamp {
+  display: inline-grid;
+  justify-items: center;
+  gap: 1px;
+  min-width: 64px;
+  padding: 7px 9px 6px;
+  border: 2.5px solid var(--shu);
+  outline: 1px solid var(--shu);
+  outline-offset: 2px;
+  color: var(--shu);
+  font-family: var(--font-stamp);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  line-height: 1.12;
+  opacity: 0.88;
+  mix-blend-mode: multiply;
+  --rot: -6deg;
+  transform: rotate(var(--rot));
+  margin: 12px 8px 0 0;
+}
+
+.date-stamp.is-fresh,
+.corner-stamp.is-fresh {
+  animation: stamp-press 620ms var(--ease-stamp) both;
+}
+
+@keyframes stamp-press {
+  0% {
+    opacity: 0;
+    transform: translateY(-18px) scale(1.45) rotate(calc(var(--rot) - 7deg));
+  }
+  55% {
+    opacity: 1;
+    transform: translateY(0) scale(0.94) rotate(calc(var(--rot) + 1deg));
+  }
+  100% {
+    transform: translateY(0) scale(1) rotate(var(--rot));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .date-stamp.is-fresh,
+  .corner-stamp.is-fresh {
+    animation: none;
+  }
+}

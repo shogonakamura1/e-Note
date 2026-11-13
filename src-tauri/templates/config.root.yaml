@@ -1,0 +1,19 @@
+# 実験で実際に使う設定。子ノードはこのファイルを丸ごとコピーし、親とキー単位で比べる
+model:
+  name:
+generation:
+  temperature:
+prompt:
+  system:
+  template:
+data:
+  dataset:
+  split:
+retrieval: {}
+eval:
+  metric:
+run:
+  seeds: []
+env:
+  git_commit:
+  libs:

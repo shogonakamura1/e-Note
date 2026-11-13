@@ -1,0 +1,25 @@
+model:
+  name: qwen3-32b
+  quantization: q4_k_m
+  context_length: 8192
+generation:
+  temperature: 0.7
+  top_p: 0.95
+  max_tokens: 512
+prompt:
+  system: あなたは化学実験記録から化合物名を抽出するアシスタントです。
+  template: |
+    次の実験記録から化合物名をすべて抽出し、JSONの配列で出力してください。
+    記録: {record}
+data:
+  dataset: sample-records-v2
+  split: dev
+  n: 200
+eval:
+  metric: exact_match
+run:
+  seeds: [0, 1]
+env:
+  machine: gpu-server-01
+  git_commit: a1b2c3d
+  libs: vllm==0.9.1

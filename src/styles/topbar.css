@@ -1,0 +1,310 @@
+/* 上部バー：表紙の背。信号機ボタンの右から始める */
+
+.topbar {
+  position: relative;
+  z-index: var(--z-popover);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: var(--topbar-height);
+  padding: 0 var(--space-3) 0 var(--traffic-light-inset);
+  background-color: var(--cover);
+  background-image: var(--cover-weave);
+  border-bottom: 1px solid #111a17;
+  color: var(--cover-ink-muted);
+  font-size: var(--text-sm);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.topbar__group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.topbar__group--end {
+  gap: var(--space-2);
+}
+
+.topbar__spacer {
+  flex: 1;
+  align-self: stretch;
+}
+
+.topbar__divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 var(--space-1);
+  background: var(--cover-line);
+}
+
+.topbar__button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--cover-ink-muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.topbar__button:hover:not(:disabled),
+.topbar__button[aria-expanded="true"] {
+  background: var(--cover-hover);
+  color: var(--cover-ink);
+}
+
+.topbar__button:disabled {
+  opacity: 0.45;
+}
+
+.topbar__button:focus-visible {
+  box-shadow: var(--focus-ring-cover);
+}
+
+.topbar__button--icon {
+  width: 30px;
+  padding: 0;
+  justify-content: center;
+}
+
+.topbar__button--icon[aria-pressed="true"] {
+  color: var(--cover-ink);
+}
+
+.topbar__quiet {
+  padding: 0 var(--space-2);
+  color: #6f857a;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.project-menu__button {
+  max-width: 320px;
+  padding-left: 8px;
+}
+
+.project-menu__name {
+  overflow: hidden;
+  color: var(--cover-ink);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  text-overflow: ellipsis;
+}
+
+.project-menu__caret {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-top: -3px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  opacity: 0.7;
+}
+
+/* 考察負債：0 は静か、1 以上で朱 */
+.debt-button {
+  gap: 7px;
+}
+
+.debt-button__count {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-type);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+}
+
+.debt-button.is-clear {
+  color: #6f857a;
+}
+
+.debt-button.is-clear .debt-button__count {
+  border: 1px solid var(--cover-line);
+  line-height: 18px;
+}
+
+.debt-button.is-owing {
+  color: var(--shu-on-cover);
+  font-weight: 700;
+}
+
+.debt-button.is-owing .debt-button__count {
+  background: var(--shu);
+  color: #fff;
+  box-shadow: 0 0 0 3px rgb(212 58 44 / 0.22);
+}
+
+.issues-button {
+  color: var(--warn-on-cover);
+}
+
+.issues-button__mark {
+  width: 0;
+  height: 0;
+  border-right: 6px solid transparent;
+  border-bottom: 10px solid currentColor;
+  border-left: 6px solid transparent;
+}
+
+/* ---- ポップオーバーの一覧 ---- */
+
+.popover {
+  position: relative;
+}
+
+.popover__panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  z-index: var(--z-popover);
+  min-width: 260px;
+  max-width: min(440px, calc(100vw - 24px));
+  max-height: min(70vh, 520px);
+  overflow: auto;
+  padding: var(--space-2);
+  border: 1px solid var(--slip-edge);
+  border-radius: var(--radius-control);
+  background: var(--slip);
+  color: var(--ink);
+  box-shadow: var(--shadow-float);
+  animation: popover-in var(--duration-fast) var(--ease-out-expo);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.popover__panel--start {
+  left: 0;
+}
+
+.popover__panel--end {
+  right: 0;
+}
+
+.menu--wide {
+  width: 400px;
+}
+
+@keyframes popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.menu__root {
+  overflow: hidden;
+  padding: 4px 8px 8px;
+  color: var(--ink-faint);
+  font-family: var(--font-type);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu__heading {
+  padding: 8px 8px 4px;
+  color: var(--ink-faint);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.menu__empty {
+  padding: 8px;
+  color: var(--ink-faint);
+  font-size: var(--text-sm);
+}
+
+.menu__rule {
+  height: 1px;
+  margin: var(--space-2) 0;
+  border: 0;
+  background: var(--slip-edge);
+}
+
+.menu__item {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  text-align: left;
+}
+
+.menu__item:hover:not(:disabled) {
+  background: var(--paper-shade);
+}
+
+.menu__item:disabled {
+  color: var(--ink-faint);
+}
+
+.menu__path {
+  overflow: hidden;
+  color: var(--ink-faint);
+  font-family: var(--font-type);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.debt-item {
+  padding: 10px 10px 10px 12px;
+  border-left: 3px solid var(--shu);
+  border-radius: 0 4px 4px 0;
+  margin-bottom: 4px;
+}
+
+.debt-item__id,
+.issue-item__path {
+  color: var(--ink-muted);
+  font-family: var(--font-type);
+  font-size: var(--text-xs);
+}
+
+.debt-item__title {
+  font-weight: 600;
+}
+
+.debt-item__reason {
+  color: var(--ink);
+  font-family: var(--font-pen);
+  font-weight: var(--pen-weight);
+}
+
+.debt-item__meta {
+  color: var(--ink-faint);
+  font-size: var(--text-xs);
+}
+
+.issue-item {
+  border-left: 3px solid var(--warn-line);
+  border-radius: 0 4px 4px 0;
+  margin-bottom: 4px;
+}
+
+.issue-item--error {
+  border-left-color: var(--diff-del-fg);
+}
+
+.issue-item__message {
+  color: var(--ink);
+  font-size: var(--text-sm);
+}

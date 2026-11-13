@@ -1,0 +1,81 @@
+//! e-Note のバックエンド。設計は docs/architecture.md 3 章。
+//!
+//! Tauri に依存しない部分（frontmatter / sections / scan / reconcile / ops）は
+//! `&Path` を受け取る普通の関数で、単体テストと `examples/dump_snapshot.rs` から直接使える。
+
+pub mod error;
+pub mod fm_edit;
+pub mod frontmatter;
+pub mod fsutil;
+pub mod model;
+pub mod ops;
+mod ops_create;
+pub mod recent;
+pub mod reconcile;
+pub mod scan;
+pub mod sections;
+pub mod templates;
+pub mod yaml_value;
+
+mod app_menu;
+mod commands;
+#[cfg(debug_assertions)]
+mod probe;
+mod state;
+mod watcher;
+
+/// コマンドの一覧。デバッグビルドだけ、実機確認用のコマンドを後ろに足せる。
+macro_rules! invoke_handler {
+    ($($extra:path),* $(,)?) => {
+        tauri::generate_handler![
+            commands::pick_project_folder,
+            commands::open_project,
+            commands::get_snapshot,
+            commands::close_project,
+            commands::list_recent_projects,
+            commands::forget_recent_project,
+            commands::create_node,
+            commands::save_section,
+            commands::update_node_meta,
+            commands::save_config,
+            commands::save_summary,
+            commands::generate_experiments_md,
+            commands::export_markdown,
+            commands::read_figure,
+            commands::reveal_in_finder,
+            commands::quit_app,
+            commands::cancel_quit,
+            $($extra),*
+        ]
+    };
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .manage(state::AppState::default())
+        .manage(app_menu::QuitState::default())
+        .menu(app_menu::build)
+        .on_menu_event(app_menu::on_menu_event);
+    #[cfg(debug_assertions)]
+    let builder = builder
+        .invoke_handler(invoke_handler![
+            probe::probe_report,
+            probe::probe_sleep,
+            probe::probe_request_quit,
+            probe::probe_close_window,
+        ])
+        .setup(|app| {
+            probe::start(app);
+            Ok(())
+        });
+    #[cfg(not(debug_assertions))]
+    let builder = builder.invoke_handler(invoke_handler![]);
+    let result = builder.run(tauri::generate_context!());
+    if let Err(e) = result {
+        eprintln!("[e-note] アプリを起動できませんでした: {e}");
+        std::process::exit(1);
+    }
+}

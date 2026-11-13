@@ -1,0 +1,171 @@
+/**
+ * バックエンド呼び出しの唯一の入口。
+ *
+ * - Tauri の中で動いているときは Rust コマンドを呼ぶ
+ * - ブラウザで `npm run dev` したとき（開発時のみ）は `src/mocks/mockBackend.ts` に差し替える。
+ *   画面の見た目確認と E2E 用で、本番ビルドには含まれない
+ *
+ * コンポーネントは `invoke` を直接呼ばず、必ずこの `api` を使うこと。
+ */
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import type {
+  CreateNodeInput,
+  CreateNodeResult,
+  NodeMetaPatch,
+  ProjectSnapshot,
+  RecentProject,
+  SectionKey,
+} from "./types";
+
+export const PROJECT_CHANGED_EVENT = "project-changed";
+export const QUIT_REQUESTED_EVENT = "quit-requested";
+
+export interface Backend {
+  /** フォルダ選択ダイアログを出す。キャンセルなら null。 */
+  pickProjectFolder(): Promise<string | null>;
+  /** プロジェクトを開いて監視を始める。最近開いた一覧にも記録される。 */
+  openProject(path: string): Promise<ProjectSnapshot>;
+  /** いま開いているプロジェクトを読み直す。開いていなければ null。 */
+  getSnapshot(): Promise<ProjectSnapshot | null>;
+  closeProject(): Promise<void>;
+  listRecentProjects(): Promise<RecentProject[]>;
+  forgetRecentProject(path: string): Promise<RecentProject[]>;
+
+  /*
+   * 書き込み系は、宛先のプロジェクト（スナップショットの `root`）を必ず渡す。
+   * ノードは id だけで指すので、プロジェクトを切り替えた直後に前のプロジェクト宛ての保存が届くと、
+   * 別プロジェクトの同じ id のノードに書いてしまう。root がいま開いているものと違えば
+   * `project_changed` で失敗し、何も書かれない。
+   */
+  createNode(root: string, input: CreateNodeInput): Promise<CreateNodeResult>;
+  /** 予測がロックされているときは `prediction_locked` で失敗する。 */
+  saveSection(
+    root: string,
+    nodeId: string,
+    section: SectionKey,
+    content: string,
+  ): Promise<ProjectSnapshot>;
+  updateNodeMeta(root: string, nodeId: string, patch: NodeMetaPatch): Promise<ProjectSnapshot>;
+  /** YAML として読めない内容は `parse` で失敗し、ファイルは変わらない。 */
+  saveConfig(root: string, nodeId: string, content: string): Promise<ProjectSnapshot>;
+  saveSummary(root: string, nodeId: string, content: string): Promise<ProjectSnapshot>;
+
+  /** 既存の EXPERIMENTS.md と内容が違うときは overwrite=true でないと `already_exists`。 */
+  generateExperimentsMd(root: string, overwrite: boolean): Promise<ProjectSnapshot>;
+  /** 保存ダイアログを出して書き出す。保存先のパスを返す。キャンセルなら null。 */
+  exportMarkdown(suggestedName: string, content: string): Promise<string | null>;
+
+  /** figures/ 内の画像を data URL で返す。 */
+  readFigure(nodeId: string, fileName: string): Promise<string>;
+  /** Finder でノードのフォルダを開く。null ならプロジェクトフォルダ。 */
+  revealInFinder(nodeId: string | null): Promise<void>;
+
+  /** 外部（Claude Code やエディタ）の変更で状態が変わったら呼ばれる。戻り値で購読解除。 */
+  onProjectChanged(
+    handler: (snapshot: ProjectSnapshot) => void,
+  ): Promise<() => void>;
+
+  /**
+   * ウィンドウを閉じる・アプリを終了する操作（赤ボタン、⌘W、⌘Q）が来たら呼ばれる。
+   * handler が true を返したら終了し、false なら開いたままにする。
+   * 入力は少し待ってから自動保存するので、終了の前に保存を済ませる時間を作るためのもの。
+   */
+  onExitRequested(handler: () => Promise<boolean>): Promise<() => void>;
+}
+
+const tauriBackend: Backend = {
+  pickProjectFolder: () => invoke("pick_project_folder"),
+  openProject: (path) => invoke("open_project", { path }),
+  getSnapshot: () => invoke("get_snapshot"),
+  closeProject: () => invoke("close_project"),
+  listRecentProjects: () => invoke("list_recent_projects"),
+  forgetRecentProject: (path) => invoke("forget_recent_project", { path }),
+
+  createNode: (root, input) => invoke("create_node", { root, input }),
+  saveSection: (root, nodeId, section, content) =>
+    invoke("save_section", { root, nodeId, section, content }),
+  updateNodeMeta: (root, nodeId, patch) => invoke("update_node_meta", { root, nodeId, patch }),
+  saveConfig: (root, nodeId, content) => invoke("save_config", { root, nodeId, content }),
+  saveSummary: (root, nodeId, content) => invoke("save_summary", { root, nodeId, content }),
+
+  generateExperimentsMd: (root, overwrite) =>
+    invoke("generate_experiments_md", { root, overwrite }),
+  exportMarkdown: (suggestedName, content) =>
+    invoke("export_markdown", { suggestedName, content }),
+
+  readFigure: (nodeId, fileName) => invoke("read_figure", { nodeId, fileName }),
+  revealInFinder: (nodeId) => invoke("reveal_in_finder", { nodeId }),
+
+  onProjectChanged: async (handler) => {
+    const unlisten = await listen<ProjectSnapshot>(PROJECT_CHANGED_EVENT, (event) =>
+      handler(event.payload),
+    );
+    return unlisten;
+  },
+
+  onExitRequested: async (handler) => {
+    const decide = async (): Promise<void> => {
+      if (await handler()) await invoke("quit_app");
+      else await invoke("cancel_quit");
+    };
+    // 赤ボタン・⌘W。既定の「そのまま閉じる」を止めて、保存を済ませてから終了する
+    const unlistenClose = await getCurrentWindow().onCloseRequested((event) => {
+      event.preventDefault();
+      void decide();
+    });
+    // ⌘Q（Rust 側の自前メニュー項目から届く）
+    const unlistenQuit = await listen(QUIT_REQUESTED_EVENT, () => void decide());
+    return () => {
+      unlistenClose();
+      unlistenQuit();
+    };
+  },
+};
+
+let backendPromise: Promise<Backend> | null = null;
+
+function loadBackend(): Promise<Backend> {
+  if (backendPromise) return backendPromise;
+  if (isTauri()) {
+    backendPromise = Promise.resolve(tauriBackend);
+  } else if (import.meta.env.DEV) {
+    backendPromise = import("../mocks/mockBackend").then((m) => m.createMockBackend());
+  } else {
+    backendPromise = Promise.reject(
+      new Error("Tauri の外では動きません。`npm run tauri dev` で起動してください。"),
+    );
+  }
+  return backendPromise;
+}
+
+export const api: Backend = {
+  pickProjectFolder: () => loadBackend().then((b) => b.pickProjectFolder()),
+  openProject: (path) => loadBackend().then((b) => b.openProject(path)),
+  getSnapshot: () => loadBackend().then((b) => b.getSnapshot()),
+  closeProject: () => loadBackend().then((b) => b.closeProject()),
+  listRecentProjects: () => loadBackend().then((b) => b.listRecentProjects()),
+  forgetRecentProject: (path) => loadBackend().then((b) => b.forgetRecentProject(path)),
+
+  createNode: (root, input) => loadBackend().then((b) => b.createNode(root, input)),
+  saveSection: (root, nodeId, section, content) =>
+    loadBackend().then((b) => b.saveSection(root, nodeId, section, content)),
+  updateNodeMeta: (root, nodeId, patch) =>
+    loadBackend().then((b) => b.updateNodeMeta(root, nodeId, patch)),
+  saveConfig: (root, nodeId, content) =>
+    loadBackend().then((b) => b.saveConfig(root, nodeId, content)),
+  saveSummary: (root, nodeId, content) =>
+    loadBackend().then((b) => b.saveSummary(root, nodeId, content)),
+
+  generateExperimentsMd: (root, overwrite) =>
+    loadBackend().then((b) => b.generateExperimentsMd(root, overwrite)),
+  exportMarkdown: (suggestedName, content) =>
+    loadBackend().then((b) => b.exportMarkdown(suggestedName, content)),
+
+  readFigure: (nodeId, fileName) => loadBackend().then((b) => b.readFigure(nodeId, fileName)),
+  revealInFinder: (nodeId) => loadBackend().then((b) => b.revealInFinder(nodeId)),
+
+  onProjectChanged: (handler) => loadBackend().then((b) => b.onProjectChanged(handler)),
+  onExitRequested: (handler) => loadBackend().then((b) => b.onExitRequested(handler)),
+};

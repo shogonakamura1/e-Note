@@ -1,0 +1,66 @@
+/** 結果の境界線と、結果（印字紙：runs の表・summary.md・図）。 */
+import type { ExperimentNode } from "../../../lib/types";
+import { formatDateTime } from "../../ui/format";
+import { PageRow } from "../PageRow";
+import { Figures } from "./Figures";
+import { RunsTable } from "./RunsTable";
+import { SummaryBlock } from "./SummaryBlock";
+
+export interface ResultsSectionProps {
+  node: ExperimentNode;
+  onSaveSummary: (content: string) => Promise<void>;
+}
+
+export interface ResultsBoundaryProps {
+  node: ExperimentNode;
+}
+
+export function ResultsBoundary({ node }: ResultsBoundaryProps) {
+  if (node.hasResults) {
+    return (
+      <div className="results-boundary is-arrived" role="separator" aria-label="ここから結果">
+        <span className="results-boundary__text">
+          結果を取り込んだ <time dateTime={node.meta.predictionLockedAt ?? undefined}>{formatDateTime(node.meta.predictionLockedAt)}</time>
+          <span className="results-boundary__sub">　ここより上は結果を見る前に書いたこと</span>
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div className="results-boundary is-waiting" role="separator" aria-label="結果はまだ">
+      <span className="results-boundary__text">
+        まだ結果はありません。<code>nodes/{node.dirName}/runs/&lt;run名&gt;/metrics.json</code> を置くと取り込まれます
+      </span>
+    </div>
+  );
+}
+
+export function ResultsRow({ node, onSaveSummary }: ResultsSectionProps) {
+  const hasAnything = node.runs.length > 0 || node.summary !== null || node.figures.length > 0;
+  return (
+    <PageRow label="結果" voice="slip" note={node.runs.length > 0 ? `run ${node.runs.length} 件` : null}>
+      {node.runs.length > 0 ? (
+        <div className="slip slip--runs">
+          <div className="slip__caption">
+            <span>runs/</span>
+          </div>
+          <RunsTable runs={node.runs} />
+        </div>
+      ) : null}
+      {hasAnything || node.hasResults ? <SummaryBlock summary={node.summary} onSave={onSaveSummary} /> : null}
+      {node.figures.length > 0 ? (
+        <div className="slip slip--figures">
+          <div className="slip__caption">
+            <span>figures/</span>
+          </div>
+          <Figures nodeId={node.id} figures={node.figures} />
+        </div>
+      ) : null}
+      {!hasAnything ? (
+        <p className="page-row__quiet">
+          実験を回したら、run ごとに <code>{"{\"metrics\": {...}}"}</code> 形式の metrics.json を置いてください。図は figures/ に png で。
+        </p>
+      ) : null}
+    </PageRow>
+  );
+}
