@@ -10,9 +10,12 @@ import { useMemo } from "react";
 import { api } from "../../lib/api";
 import type { ExperimentNode, NodeMetaPatch, ProjectSnapshot, SectionKey } from "../../lib/types";
 import { deriveProject } from "../../hooks/useProjectDerived";
+import { summarizeRuns } from "../../lib/stats";
 import { useProjectStore } from "../../state/projectStore";
 import { ConfigRow } from "../config-diff/ConfigRow";
 import { SECTION_LABELS, sectionFieldId } from "../ui/format";
+import { RunGuide } from "./guide/RunGuide";
+import { WritingAid } from "./guide/WritingAid";
 import { NextRow } from "./NextRow";
 import { NodeHeader } from "./NodeHeader";
 import { PageRow } from "./PageRow";
@@ -56,8 +59,24 @@ interface SectionRowProps {
 function SectionRow({ node, section, placeholder, onSave, note }: SectionRowProps) {
   return (
     <PageRow label={SECTION_LABELS[section]} voice="pen" note={note} htmlFor={sectionFieldId(section)}>
-      <PenField fieldId={sectionFieldId(section)} label={SECTION_LABELS[section]} remote={node.sections[section]} onSave={onSave} placeholder={placeholder} />
+      <PenField
+        fieldId={sectionFieldId(section)}
+        label={SECTION_LABELS[section]}
+        remote={node.sections[section]}
+        onSave={onSave}
+        placeholder={placeholder}
+        below={(value) => <WritingAid section={section} value={value} />}
+      />
     </PageRow>
+  );
+}
+
+/** 「実行のしかた」に使う指標名：比較相手に結果があればその指標、無ければプロジェクト全体の指標。 */
+function useKnownMetricNames(base: ExperimentNode | null, projectMetricNames: readonly string[]): readonly string[] {
+  const baseRuns = base !== null && base.hasResults ? base.runs : null;
+  return useMemo(
+    () => (baseRuns === null ? projectMetricNames : summarizeRuns(baseRuns).metricNames),
+    [baseRuns, projectMetricNames],
   );
 }
 
@@ -85,13 +104,14 @@ interface ExperimentPageProps {
 }
 
 function ExperimentPage({ snapshot, node, save }: ExperimentPageProps) {
-  const { tree, byId, diffs, diffBase } = deriveProject(snapshot);
+  const { tree, byId, diffs, diffBase, metricNames, anyResults } = deriveProject(snapshot);
   const treeNode = tree.byId.get(node.id);
   const parent = treeNode?.parentId ? (byId.get(treeNode.parentId) ?? null) : null;
   const baseId = diffBase.get(node.id) ?? null;
   const base = baseId === null ? null : (byId.get(baseId) ?? null);
   const issue = parent?.meta.type === "issue" ? parent : null;
   const hasAfter = node.hasResults;
+  const knownMetricNames = useKnownMetricNames(base, metricNames);
 
   return (
     <article className="node-page" aria-label={`${node.id} ${node.meta.title}`}>
@@ -100,7 +120,7 @@ function ExperimentPage({ snapshot, node, save }: ExperimentPageProps) {
       <RationaleRow node={node} parent={parent} isOrphan={treeNode?.isOrphan ?? false} onSave={(v) => save.meta({ rationale: v })} />
       <SkipBand node={node} />
       <SectionRow node={node} section="question" onSave={save.section("question")} placeholder="この実験で何を確かめるか。1 文で。" />
-      <PredictionRow node={node} onSave={save.section("prediction")} />
+      <PredictionRow node={node} onSave={save.section("prediction")} metricNames={metricNames} />
       <ConfigRow
         node={node}
         base={base}
@@ -111,7 +131,22 @@ function ExperimentPage({ snapshot, node, save }: ExperimentPageProps) {
         onSaveReason={(v) => save.meta({ diffOverrideReason: v })}
       />
       <ResultsBoundary node={node} />
-      <ResultsRow node={node} onSaveSummary={save.summary} />
+      <ResultsRow
+        node={node}
+        base={base}
+        onSaveSummary={save.summary}
+        runGuide={
+          <RunGuide
+            root={snapshot.root}
+            dirName={node.dirName}
+            config={node.config}
+            exampleKeys={snapshot.template.required}
+            knownMetricNames={knownMetricNames}
+            experimentsMd={snapshot.experimentsMd}
+            defaultOpen={!anyResults}
+          />
+        }
+      />
       <SectionRow
         node={node}
         section="gap"

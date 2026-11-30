@@ -1,9 +1,11 @@
 /**
- * スナップショットから都度計算する派生値（ツリー・親との diff・考察負債）。
+ * スナップショットから都度計算する派生値（ツリー・親との diff・考察負債・やること・指標名）。
  * 計算はすべて src/lib/ の関数に任せ、同じスナップショットに対しては WeakMap で 1 回だけ計算する。
  */
 import { diffConfigs, type ConfigDiffResult } from "../lib/configDiff";
 import { listDebtNodes } from "../lib/debt";
+import { summarizeRuns } from "../lib/stats";
+import { listTodos, type TodoList } from "../lib/todo";
 import { buildTree, nearestExperimentAncestor, type TreeModel } from "../lib/tree";
 import type { ExperimentNode, ProjectSnapshot } from "../lib/types";
 import { useProjectStore } from "../state/projectStore";
@@ -16,6 +18,12 @@ export interface ProjectDerived {
   /** 比較相手との config diff。issue・比較相手が無いときは null。 */
   diffs: ReadonlyMap<string, ConfigDiffResult | null>;
   debtNodes: readonly ExperimentNode[];
+  /** 手が止まっている実験（考察待ち・予測待ち・実行中）。 */
+  todos: TodoList;
+  /** プロジェクトのどこかの run に記録されている指標名（最初に現れた順）。 */
+  metricNames: readonly string[];
+  /** どれか 1 つの実験に結果がある。 */
+  anyResults: boolean;
 }
 
 const cache = new WeakMap<ProjectSnapshot, ProjectDerived>();
@@ -42,7 +50,16 @@ export function deriveProject(snapshot: ProjectSnapshot): ProjectDerived {
   const byId = new Map(snapshot.nodes.map((n) => [n.id, n]));
   const diffBase = new Map(snapshot.nodes.map((n) => [n.id, baseFor(n, tree)]));
   const diffs = new Map(snapshot.nodes.map((n) => [n.id, diffFor(n, diffBase.get(n.id) ?? null, byId, snapshot)]));
-  const derived: ProjectDerived = { tree, byId, diffBase, diffs, debtNodes: listDebtNodes(snapshot.nodes) };
+  const derived: ProjectDerived = {
+    tree,
+    byId,
+    diffBase,
+    diffs,
+    debtNodes: listDebtNodes(snapshot.nodes),
+    todos: listTodos(snapshot.nodes),
+    metricNames: summarizeRuns(snapshot.nodes.flatMap((n) => n.runs)).metricNames,
+    anyResults: snapshot.nodes.some((n) => n.hasResults),
+  };
   cache.set(snapshot, derived);
   return derived;
 }

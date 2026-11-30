@@ -139,6 +139,78 @@
   box-shadow: 0 0 0 3px rgb(212 58 44 / 0.22);
 }
 
+/* やること：0 は静か、1 以上は表紙のインクで。朱はブレーキ（考察負債）だけなので使わない */
+.todo-button {
+  gap: 7px;
+}
+
+.todo-button__count {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-type);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  border: 1px solid var(--cover-line);
+}
+
+.todo-button.is-clear {
+  color: #6f857a;
+}
+
+.todo-button.is-pending {
+  color: var(--cover-ink);
+}
+
+.todo-button.is-pending .todo-button__count {
+  border-color: var(--cover-ink-muted);
+  background: var(--cover-raised);
+}
+
+.todo-group + .todo-group {
+  margin-top: var(--space-2);
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--paper-rule);
+}
+
+.todo-group__count {
+  margin-left: 4px;
+  font-family: var(--font-type);
+}
+
+.todo-group__hint {
+  padding: 0 8px 4px;
+  color: var(--ink-faint);
+  font-size: 10px;
+}
+
+.todo-item {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: var(--space-2);
+}
+
+.todo-item__id {
+  color: var(--ink-muted);
+  font-family: var(--font-type);
+  font-size: var(--text-xs);
+}
+
+.todo-item__title {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.todo-item__status {
+  color: var(--ink-faint);
+  font-size: var(--text-xs);
+}
+
 .issues-button {
   color: var(--warn-on-cover);
 }

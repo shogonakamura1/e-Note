@@ -11,6 +11,7 @@ import { ExportDialog } from "./ExportDialog";
 import { IssuesButton } from "./IssuesButton";
 import { OrphanDraftsButton } from "./OrphanDraftsButton";
 import { ProjectMenu } from "./ProjectMenu";
+import { TodoButton } from "./TodoButton";
 
 export function TopBar() {
   const snapshot = useProjectStore((s) => s.snapshot);
@@ -28,6 +29,7 @@ export function TopBar() {
       <div className="topbar__spacer" data-tauri-drag-region />
       <div className="topbar__group topbar__group--end" data-tauri-drag-region>
         <OrphanDraftsButton />
+        <TodoButton todos={derived.todos} />
         <DebtButton debtNodes={derived.debtNodes} />
         <IssuesButton issues={snapshot.issues} />
         <span className="topbar__divider" aria-hidden="true" data-tauri-drag-region />

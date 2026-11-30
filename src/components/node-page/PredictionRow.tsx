@@ -7,6 +7,7 @@ import type { ExperimentNode, PredictionState } from "../../lib/types";
 import { useProjectStore } from "../../state/projectStore";
 import { SECTION_LABELS, sectionFieldId } from "../ui/format";
 import { PageRow } from "./PageRow";
+import { WritingAid } from "./guide/WritingAid";
 import { PenField } from "./PenField";
 import { CornerStamp } from "./stamps/CornerStamp";
 import { DateStamp } from "./stamps/DateStamp";
@@ -14,6 +15,8 @@ import { DateStamp } from "./stamps/DateStamp";
 export interface PredictionRowProps {
   node: ExperimentNode;
   onSave: (value: string) => Promise<void>;
+  /** このプロジェクトで記録している指標名（書き方の目安「どの指標が」に使う）。 */
+  metricNames: readonly string[];
 }
 
 const READ_ONLY: readonly PredictionState[] = ["locked", "tampered"];
@@ -47,7 +50,7 @@ function Stamp({ node, fresh, onPressed }: StampProps): ReactNode {
   }
 }
 
-export function PredictionRow({ node, onSave }: PredictionRowProps) {
+export function PredictionRow({ node, onSave, metricNames }: PredictionRowProps) {
   const fresh = useProjectStore((s) => Boolean(s.freshLocks[node.id]));
   const consume = useProjectStore((s) => s.consumeFreshLock);
   const state = node.predictionState;
@@ -64,6 +67,8 @@ export function PredictionRow({ node, onSave }: PredictionRowProps) {
         placeholder="どうなると思うか。なぜそう思うか。"
         aside={<Stamp node={node} fresh={fresh} onPressed={() => consume(node.id)} />}
         hint={<span className={`prediction-hint prediction-hint--${state}`}>{HINTS[state]}</span>}
+        // ロック後は書き直せないので、目安と例は出さない
+        below={readOnly ? undefined : (value) => <WritingAid section="prediction" value={value} metricNames={metricNames} />}
       />
     </PageRow>
   );

@@ -530,6 +530,38 @@
   font-size: var(--text-xs);
 }
 
+/* 比較相手との差。平均の行の下に細く。差がばらつき以下なら注意の色 */
+.runs-table tfoot tr.runs-table__delta th,
+.runs-table tfoot tr.runs-table__delta td {
+  border-top: 1px dotted var(--slip-edge);
+  color: var(--type-muted);
+  font-weight: 500;
+}
+
+.runs-table tfoot tr.runs-table__delta td.is-within-noise {
+  color: var(--warn-fg);
+}
+
+.runs-table__flag--noise {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+}
+
+.variance-notes {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  line-height: var(--leading-ui);
+  list-style: none;
+}
+
 /* ---- summary.md ---- */
 
 .markdown {
