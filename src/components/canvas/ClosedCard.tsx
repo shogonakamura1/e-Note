@@ -1,10 +1,12 @@
 /**
- * 閉じたカード（概要）。表紙に置いた方眼のインデックスカード。読むだけで、ここでは編集しない。
+ * 閉じたカード（概要）。表紙に置いた無地のインデックスカード。読むだけで、ここでは編集しない。
  * クリック・Enter・Space で開く。矢印キーで隣のカードへ。docs/architecture.md 6.4。
  */
 import type { KeyboardEvent } from "react";
 import { useId, useMemo } from "react";
+import { buildStripCharts } from "../../lib/resultChart";
 import type { ExperimentNode } from "../../lib/types";
+import { ResultStrip } from "../charts/ResultStrip";
 import { deriveProject } from "../../hooks/useProjectDerived";
 import { focusCard, openCard } from "../../state/projectActions";
 import { useProjectStore } from "../../state/projectStore";
@@ -89,6 +91,16 @@ export function ClosedCard({ node, onFocusCard }: ClosedCardProps) {
     const children = (item?.childIds ?? []).flatMap((id) => derived.byId.get(id) ?? []);
     return buildCardSummary(node, diff, template, { parent, children });
   }, [node, diff, template, derived]);
+  // 結果の図（最初の指標だけ）。比較相手の行があるときだけ出す。目盛りの無い小さな図で 1 行だけだと、
+  // 自分の値の幅に合わせて広がり、ばらつきが大きく見えてしまうため
+  const metric = summary?.result?.metric ?? null;
+  const baseId = derived?.diffBase.get(node.id) ?? null;
+  const base = baseId === null ? null : (derived?.byId.get(baseId) ?? null);
+  const miniChart = useMemo(() => {
+    if (metric === null || summary?.issue || base === null || !base.hasResults) return null;
+    const [chart] = buildStripCharts(node.runs, node.id, { id: base.id, runs: base.runs }, metric);
+    return chart !== undefined && chart.rows.length === 2 ? chart : null;
+  }, [metric, summary?.issue, base, node.runs, node.id]);
   if (!summary || !derived) return null;
   const isIssue = summary.issue !== null;
   const status = summary.issue ? `issue-${summary.issue.state}` : node.meta.status;
@@ -160,6 +172,11 @@ export function ClosedCard({ node, onFocusCard }: ClosedCardProps) {
           )}
         </span>
       )}
+      {miniChart ? (
+        <span className="closed-card__chart">
+          <ResultStrip chart={miniChart} variant="mini" />
+        </span>
+      ) : null}
     </button>
   );
 }
