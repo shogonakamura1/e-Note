@@ -135,6 +135,14 @@
   /* レイアウト */
   --topbar-height: 46px;
   --claude-panel-w: 380px; /* 右の Claude のパネル */
+
+  /*
+   * 結果の図（2026-11-30）。このノード＝インク、比較相手＝灰色（強調の形）。
+   * 灰色は紙・印字紙に対して 3:1 以上、インクとの見分け（色覚の多様性を含む）は ΔE 33 で確かめた
+   */
+  --chart-self: var(--ink);
+  --chart-base: #7f8a9b;
+  --chart-grid: #e3e8e4;
   --traffic-light-inset: 84px; /* macOS の信号機ボタンを避ける左余白 */
   --focus-ring: 0 0 0 2px var(--paper), 0 0 0 4px var(--status-planned);
 

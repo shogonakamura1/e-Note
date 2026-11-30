@@ -1,9 +1,11 @@
 /** 結果の境界線と、結果（印字紙：runs の表・summary.md・図）。結果がまだなら「実行のしかた」。 */
+import { useMemo } from "react";
 import type { ReactNode } from "react";
 import type { ExperimentNode } from "../../../lib/types";
 import { formatDateTime } from "../../ui/format";
 import { PageRow } from "../PageRow";
 import { Figures } from "./Figures";
+import { ResultCharts } from "./ResultCharts";
 import { RunsTable } from "./RunsTable";
 import { SummaryBlock } from "./SummaryBlock";
 
@@ -42,7 +44,13 @@ export function ResultsBoundary({ node }: ResultsBoundaryProps) {
 
 export function ResultsRow({ node, base, onSaveSummary, runGuide }: ResultsSectionProps) {
   const hasAnything = node.runs.length > 0 || node.summary !== null || node.figures.length > 0;
-  const baseRuns = base !== null && base.hasResults ? { id: base.id, runs: base.runs } : null;
+  const baseId = base !== null && base.hasResults ? base.id : null;
+  const baseRunList = base?.runs;
+  // 同じ比較相手なら同じものを渡す（表と図の集計を描くたびにやり直さない）
+  const baseRuns = useMemo(
+    () => (baseId !== null && baseRunList !== undefined ? { id: baseId, runs: baseRunList } : null),
+    [baseId, baseRunList],
+  );
   return (
     <PageRow label="結果" voice="slip" note={node.runs.length > 0 ? `run ${node.runs.length} 件` : null}>
       {node.runs.length > 0 ? (
@@ -51,6 +59,7 @@ export function ResultsRow({ node, base, onSaveSummary, runGuide }: ResultsSecti
             <span>runs/</span>
           </div>
           <RunsTable runs={node.runs} base={baseRuns} />
+          <ResultCharts nodeId={node.id} runs={node.runs} base={baseRuns} />
         </div>
       ) : null}
       {hasAnything || node.hasResults ? <SummaryBlock summary={node.summary} onSave={onSaveSummary} /> : null}

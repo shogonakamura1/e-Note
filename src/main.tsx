@@ -11,6 +11,7 @@ import "./styles/slip.css";
 import "./styles/stamps.css";
 import "./styles/guide.css";
 import "./styles/claude.css";
+import "./styles/chart.css";
 import "./styles/modal.css";
 import "./styles/welcome.css";
 
