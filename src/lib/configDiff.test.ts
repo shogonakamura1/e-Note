@@ -4,6 +4,7 @@ import {
   diffConfigs,
   findMissingRequired,
   flattenConfig,
+  foldUnchangedLines,
   formatConfigValue,
   matchesKeyPattern,
 } from "./configDiff";
@@ -294,5 +295,30 @@ describe("findMissingRequired", () => {
 
   it("reports every key when the config is null", () => {
     expect(findMissingRequired(null, template)).toEqual(template.required);
+  });
+});
+
+describe("foldUnchangedLines", () => {
+  const ctx = (text: string) => ({ kind: "context" as const, text, segments: null });
+  const add = (text: string) => ({ kind: "added" as const, text, segments: null });
+
+  it("keeps changed lines with one line of context and folds the rest", () => {
+    const lines = [ctx("a"), ctx("b"), ctx("c"), add("d"), ctx("e"), ctx("f"), ctx("g")];
+    expect(foldUnchangedLines(lines, 1)).toEqual([
+      { kind: "folded", count: 2 },
+      ctx("c"),
+      add("d"),
+      ctx("e"),
+      { kind: "folded", count: 2 },
+    ]);
+  });
+
+  it("does not fold a single line", () => {
+    const lines = [ctx("a"), ctx("b"), add("c")];
+    expect(foldUnchangedLines(lines, 1)).toEqual([ctx("a"), ctx("b"), add("c")]);
+  });
+
+  it("folds everything when nothing changed", () => {
+    expect(foldUnchangedLines([ctx("a"), ctx("b")], 1)).toEqual([{ kind: "folded", count: 2 }]);
   });
 });

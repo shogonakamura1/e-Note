@@ -60,6 +60,9 @@ npm run tauri build -- --debug && python3 scripts/probe/run.py   # 実機（WKWe
   質問モードは Read 系ツールのみ許可、結果配置モードは `runs/` と `summary.md` のみ書き込み可。
   サブスクのCLIを起動するだけ。OAuthトークンを抜き出してAPIを直接叩くことはしない。
   GUIアプリはPATHを引き継がないので `claude` はフルパス指定かログインシェル経由で起動
+  - 2026-11-30：質問・結果サマリの下書き・条件の変更案は実装済み（`src-tauri/src/claude.rs`、右のパネル）。
+    Claude は読むだけで、下書きを書くのはアプリ（人が保存を押したとき）。結果配置モードは未実装。
+    本物の CLI での確認：`(cd src-tauri && cargo test --test claude_runner -- --ignored)`（サブスクの枠を少し使う）
 
 ## 守るべき設計原則
 - 問い・予測・考察は人間だけが書く欄。AIが書いた欄（条件・結果・サマリ）は見た目で区別できるようにする

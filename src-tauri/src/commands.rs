@@ -2,6 +2,8 @@
 //! 名前と引数は `src/lib/api.ts` の `tauriBackend` が正（引数は JS 側 camelCase）。
 //! すべて async にして、メインスレッド（UI）を止めない。
 
+use crate::claude::StopReason;
+use crate::claude_commands::ClaudeState;
 use crate::error::{AppError, AppResult, ErrorCode};
 use crate::model::{
     CreateNodeInput, CreateNodeResult, NodeMetaPatch, ProjectSnapshot, RecentProject,
@@ -80,6 +82,8 @@ pub async fn open_project(
                 "フォルダ {path} が見つかりません。移動・削除されていないか確認してください。"
             ))
         })?;
+    // 前のプロジェクトで動いている Claude は止める（cwd が前のプロジェクトのまま）
+    app.state::<ClaudeState>().stop_current(StopReason::Closed);
     let now = now_rfc3339();
     let snapshot = {
         let mut inner = state.lock();
@@ -117,7 +121,11 @@ pub async fn get_snapshot(state: State<'_, AppState>) -> AppResult<Option<Projec
 }
 
 #[tauri::command]
-pub async fn close_project(state: State<'_, AppState>) -> AppResult<()> {
+pub async fn close_project(
+    state: State<'_, AppState>,
+    claude_state: State<'_, ClaudeState>,
+) -> AppResult<()> {
+    claude_state.stop_current(StopReason::Closed);
     state.lock().project = None;
     Ok(())
 }

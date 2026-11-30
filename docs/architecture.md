@@ -279,6 +279,52 @@ Tauri に依存しない部分（frontmatter / sections / scan / reconcile / ops
   WebView のタイマーが間引かれ、数分で処理ごと止まる。そうなると、隠れている間の自動保存・ファイル監視の反映・
   終了時の保存待ちが、ウィンドウを前に出すまで進まない。このアプリはふだん何も動かしていない（イベントで動く）ので、止めない。
 
+### 3.7 Claude 連携（`claude.rs` / `claude_commands.rs`。2026-11-30 追加）
+
+サブスクの claude CLI（Claude Code）を子プロセスで起動する。トークンには触らない。
+
+**誰が何を書くか**
+
+| 欄 | 書く人 | Claude の役割 |
+|---|---|---|
+| タイトル・判断理由・問い・予測・予測とのズレ・考察・対照チェックの理由・スキップ理由 | 人 | 書かない。質問への答えも、問いかけと事実の指摘まで |
+| 条件（config.yaml） | Claude が下書き → 人が反映 | 判断理由に沿った変更案（できるだけ 1 キー） |
+| 結果サマリ（summary.md） | Claude が下書き → 人が保存 | runs/ と図・出力を読んで事実だけ。解釈と予測との比較は書かない |
+| 結果（runs/） | — | 対象外（実験コードの実行が要る。ターミナルの Claude Code に「実行のしかた」の頼み方で頼む） |
+
+**守ること**
+- Claude に渡す道具は読むだけ：`--tools Read,Glob,Grep --permission-mode dontAsk`。
+  書く・実行する道具は渡さない。ファイルに書くのはアプリで、書き先は summary.md と config.yaml だけ
+  （既存の `save_summary` / `save_config`。人が保存を押したとき）。
+- 読める範囲はプロジェクトフォルダの中だけ（本物の CLI で確かめた。`tests/claude_runner.rs` の `--ignored` のテスト）：
+  - `--allowedTools Read,...` は付けない。パスの指定が無い許可は、プロジェクトの外（/etc/hosts など）まで読めてしまう。
+    付けなければ、作業フォルダの中は読めて、外と、外を指すシンボリックリンクは `dontAsk` で拒否される
+  - `--setting-sources ""`：ユーザー・プロジェクトの設定ファイルを読まない。プロジェクトの `.claude/settings.json` の許可
+    （信頼済みのフォルダなら効く）で読める範囲を広げられないように。認証（サブスク）はそのまま使える
+- 人間の欄を代わりに書かない、という指示（`GUARD_PROMPT`）は Rust で固定して `--append-system-prompt` で付ける。画面から外せない。
+- `--safe-mode`：ユーザーの hooks・MCP・プラグイン・CLAUDE.md を読まない（毎回同じ条件で動かす。`--bare` は OAuth を読まないので使わない）。
+- 子の環境から `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` を外す（サブスクの枠で動かす）。cwd は開いているプロジェクト。
+- 本文は `--` のあとに置く（「-」で始まる本文がオプションとして読まれないように）。標準入力は閉じる（開いたままだと CLI が入力を待つ）。
+- 同時に動かすのは 1 つだけ（`busy`）。実行の枠は、どの終わり方でも（スレッドの panic でも）空ける。
+- 10 分で止める。プロジェクトを閉じる・別のプロジェクトを開く・アプリを終了するときも止める（子プロセスを残さない）。
+- 出力は 1 行ずつバイトで読む（UTF-8 として読めない部分は置き換えて読み続ける。1 行は 8MB まで）。
+  出力が閉じても終わらない子は 3 秒待って止める。止めるときにロックを握ったまま待たない（中止が固まらない）。
+
+**起動**
+- 場所：ログインシェル（`$SHELL -l -i -c`）で `command -v claude` と `PATH` を調べる（GUI アプリは PATH を引き継がないため。
+  印を付けた行だけ読む。シェルの出力は待つあいだも読み切る。6 秒で打ち切る）。見つからなければ
+  `~/.local/bin`・`~/.claude/local`・`/opt/homebrew/bin`・`/usr/local/bin`。見つけた場所は覚え、見つからなかったときは
+  30 秒は探し直さない。探すのはロックの外（ほかのコマンドを待たせない）。デバッグビルドだけ `ENOTE_CLAUDE_PATH` で差し替えられる。
+- 引数：`-p --output-format stream-json --verbose --include-partial-messages --safe-mode`＋上の道具と指示。
+  質問は会話を続けるため `--resume <会話の id>`（UUID だけ受け付ける）、下書きは `--no-session-persistence`。
+- 出力の読み替え（`parse_line`）：`system/init` → started、`stream_event` の `text_delta` → text、
+  `assistant` の `tool_use` → tool（パスはプロジェクトからの相対）、`result` → done（`is_error` なら failed）。
+  ほかの行（thinking・rate_limit_event など）は無視。終わりの done / failed はちょうど 1 回送る。
+  結果の行が無いまま終わったら stderr の末尾から説明を作る（ログイン切れ・利用上限は直し方つき）。中止なら「中止しました。」。
+
+**コマンド**：`claude_status` / `claude_start(root, request)`（runId は画面が決める）/ `claude_cancel(runId)`。
+出力は `claude-event`（`{ runId, event }`）。
+
 ## 4. IPC 契約
 
 `src/lib/types.ts`（型）と `src/lib/api.ts`（コマンド）が正。Rust の `model.rs` はこれに合わせる。
@@ -591,6 +637,24 @@ issue を書いてから実験を作る経路でもブレーキが効くよう�
 - コマンドの失敗は画面下のトーストで `message` を出す。握りつぶさない。
 - 空の状態は次の行動を書く（例：結果が無い → どこに何を置けばよいか）。
 
+### 6.9 Claude のパネル（2026-11-30 追加）
+
+上部バーの「Claude」で右に開く（幅 380px。キャンバスはその分狭くなる）。規則は 3.7。
+
+- 見出し：「サブスクの Claude Code で動きます。ファイルは読むだけで、保存はあなたが押したときだけ」。
+  claude CLI が見つからなければ、直し方と「もう一度探す」を出し、頼めないようにする。
+- 対象：開いているカード。実験なら「結果サマリを下書き」（結果があるとき）と「条件の変更案」
+  （結果がまだ・判断理由あり・config.yaml あり）。使えないときは理由を添える。issue・カードなしは質問だけ。
+  問い・予測・予測とのズレ・考察を書かせるボタンは作らない。
+- やり取り：頼んだこと（道具の声）→ 読んだもの（開け閉め）→ 答え（印字紙。少しずつ届く。終わったら最後の答えに置き換える）。
+  - 結果サマリの下書き：答えのプレビューと「summary.md に保存」「捨てる」。いまの summary.md があれば「置き換えます」と添える。
+  - 条件の変更案：いまの config.yaml との行 diff（変わらない行は畳む）と説明、「config.yaml に反映」「捨てる」。
+    反映すると、ページの条件の diff と対照チェックがいつもどおり出る。結果のある実験なら食い違いを注意する。
+  - 保存先は頼んだときのプロジェクトとノード。保存するまでファイルは変わらない。
+- 入力欄：素の textarea。送るのは「聞く」か ⌘Enter（変換確定の Enter では送らない）。動いているあいだは「中止」。
+  質問はプロジェクトごとに会話を続ける。「新しい会話」でそのプロジェクトのやり取りを片付ける。
+- やり取りはメモリにだけ持つ（アプリを閉じたら消える）。
+
 ## 7. 開発用モック（`src/mocks/`）
 
 `npm run dev` をブラウザで開いたとき（Tauri の外）だけ使う。目的は見た目の確認と E2E。
@@ -598,7 +662,9 @@ issue を書いてから実験を作る経路でもブレーキが効くよう�
 - 初期データは `samples/llm-prompt-study/` と同じ内容（4 ノード）。
 - `Backend` の全メソッドをメモリ上で実装する。reconcile・ゲート・予測ロックは 3.3 / 3.4 の規則を簡略に再現する。
 - `window.__enoteMock` に、外部変更を模す操作を出す：
-  `addRun(nodeId, runName?, metrics?)`（結果の到着 → `onProjectChanged` が飛ぶ）、`reset()`。
+  `addRun(nodeId, runName?, metrics?)`（結果の到着 → `onProjectChanged` が飛ぶ）、`reset()`、
+  `setClaudeAvailable(false)`（claude CLI が見つからない状態）。
+- Claude（`mockClaude.ts`）は本物を呼ばず、本物と同じ順序で出来事を流す（started → tool → text… → done、中止なら failed）。
 
 ## 8. デザイン方針
 
@@ -635,7 +701,7 @@ issue を書いてから実験を作る経路でもブレーキが効くよう�
 
 | 層 | 道具 | 対象 |
 |---|---|---|
-| Rust | `cargo test` | frontmatter / sections の差し替え、スキャン、reconcile、ops（サンプルのコピーに対して） |
+| Rust | `cargo test` | frontmatter / sections の差し替え、スキャン、reconcile、ops（サンプルのコピーに対して）、Claude の引数と出力の読み替え、偽の CLI での起動・失敗・中止（`tests/claude_runner.rs`）。本物の CLI での確認は `cargo test --test claude_runner -- --ignored`（サブスクの枠を少し使う） |
 | lib | `vitest` | configDiff / tree / stats / slug / debt / exportMarkdown / writingCheck / runGuide / todo |
 | 画面 | Playwright（Chrome、モック） | 開く → ゲート → スキップ → 子作成、対照チェック、予測ロック、考察済みへの昇格、config 編集、IME、書き方の目安、実行のしかた、やること、ばらつきの注意 |
 | 実機 | `scripts/probe/run.py`（デバッグビルド） | 実際の WKWebView・IPC・ファイル書き込み・ファイル監視・CSP を通した同じ流れ（`main`）、入力直後の ⌘Q／赤ボタンで保存されること（`exit-quit` / `exit-close`）、未保存の編集があるときの終了確認（`exit-unsaved`）、ネイティブダイアログを出しても固まらないこと（`dialogs`）。最後にディスク上のファイルも確かめる |
@@ -655,5 +721,6 @@ issue を書いてから実験を作る経路でもブレーキが効くよう�
 ## 10. フェーズ1 でやらないこと
 
 任意 2 ノード比較（右パネル）、統計的な検定（ばらつきとの比較は目安だけ先に入れた：6.5）、`date` / `after_n_nodes` / `sibling_result` トリガー、
-発表準備モード、考察負債の上限による作成ブロック、画像のペースト／ドラッグ保存、Claude 連携（`claude -p`）。
+発表準備モード、考察負債の上限による作成ブロック、画像のペースト／ドラッグ保存。
+Claude 連携は 2026-11-30 に質問・結果サマリの下書き・条件の変更案だけ入れた（3.7 / 6.9）。結果の配置（実験の実行）はまだ。
 手書きの `skip.trigger.type` にフェーズ2 のトリガーが入っていても壊れないこと（読めて、ゲートは `required` 扱い）。

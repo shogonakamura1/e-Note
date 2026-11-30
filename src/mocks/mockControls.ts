@@ -30,6 +30,8 @@ export interface MockControls {
   failWrites(on: boolean): void;
   /** いま「ファイル」に保存されているセクションの中身（E2E で保存の有無を確かめる）。 */
   savedSection(nodeId: string, section: SectionKey): string | null;
+  /** claude CLI が見つからない状態を模す。 */
+  setClaudeAvailable(available: boolean): void;
 }
 
 declare global {
@@ -43,6 +45,7 @@ interface ControlDeps {
   commit: (update: (project: MockProject) => MockProject) => ProjectSnapshot;
   initialRecent: () => RecentProject[];
   loadProject: (path: string) => MockProject;
+  setClaudeAvailable: (available: boolean) => void;
 }
 
 /** ファイル監視のまとめ時間（300ms）に近い遅れ。 */
@@ -134,6 +137,9 @@ export function installMockControls(store: MockStore, deps: ControlDeps): void {
     },
     savedSection(nodeId, section) {
       return store.project?.nodes.find((n) => n.meta.id === nodeId)?.sections[section] ?? null;
+    },
+    setClaudeAvailable(available) {
+      deps.setClaudeAvailable(available);
     },
   };
 }

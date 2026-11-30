@@ -134,6 +134,7 @@
 
   /* レイアウト */
   --topbar-height: 46px;
+  --claude-panel-w: 380px; /* 右の Claude のパネル */
   --traffic-light-inset: 84px; /* macOS の信号機ボタンを避ける左余白 */
   --focus-ring: 0 0 0 2px var(--paper), 0 0 0 4px var(--status-planned);
 

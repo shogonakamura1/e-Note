@@ -11,6 +11,9 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
+  ClaudeEventPayload,
+  ClaudeRequest,
+  ClaudeStatus,
   CreateNodeInput,
   CreateNodeResult,
   NodeMetaPatch,
@@ -21,6 +24,7 @@ import type {
 
 export const PROJECT_CHANGED_EVENT = "project-changed";
 export const QUIT_REQUESTED_EVENT = "quit-requested";
+export const CLAUDE_EVENT = "claude-event";
 
 export interface Backend {
   /** フォルダ選択ダイアログを出す。キャンセルなら null。 */
@@ -73,6 +77,21 @@ export interface Backend {
    * 入力は少し待ってから自動保存するので、終了の前に保存を済ませる時間を作るためのもの。
    */
   onExitRequested(handler: () => Promise<boolean>): Promise<() => void>;
+
+  /*
+   * Claude 連携（サブスクの claude CLI を起動する）。Claude に渡す道具は読むだけで、
+   * 下書きをファイルに書くのは saveSummary / saveConfig（人が保存を押したとき）。
+   */
+  /** claude CLI が見つかるか。見つからなければ直し方の説明つき。 */
+  claudeStatus(): Promise<ClaudeStatus>;
+  /**
+   * 起動して runId を返す。出力は onClaudeEvent で届く（終わりの done / failed はちょうど 1 回）。
+   * root がいま開いているものと違えば `project_changed`、動いている実行があれば `busy`。
+   */
+  claudeStart(root: string, request: ClaudeRequest): Promise<string>;
+  /** 中止する。終わりの出来事として「中止しました」の failed が届く。 */
+  claudeCancel(runId: string): Promise<void>;
+  onClaudeEvent(handler: (payload: ClaudeEventPayload) => void): Promise<() => void>;
 }
 
 const tauriBackend: Backend = {
@@ -104,6 +123,12 @@ const tauriBackend: Backend = {
     );
     return unlisten;
   },
+
+  claudeStatus: () => invoke("claude_status"),
+  claudeStart: (root, request) => invoke("claude_start", { root, request }),
+  claudeCancel: (runId) => invoke("claude_cancel", { runId }),
+  onClaudeEvent: (handler) =>
+    listen<ClaudeEventPayload>(CLAUDE_EVENT, (event) => handler(event.payload)),
 
   onExitRequested: async (handler) => {
     const decide = async (): Promise<void> => {
@@ -168,4 +193,9 @@ export const api: Backend = {
 
   onProjectChanged: (handler) => loadBackend().then((b) => b.onProjectChanged(handler)),
   onExitRequested: (handler) => loadBackend().then((b) => b.onExitRequested(handler)),
+
+  claudeStatus: () => loadBackend().then((b) => b.claudeStatus()),
+  claudeStart: (root, request) => loadBackend().then((b) => b.claudeStart(root, request)),
+  claudeCancel: (runId) => loadBackend().then((b) => b.claudeCancel(runId)),
+  onClaudeEvent: (handler) => loadBackend().then((b) => b.onClaudeEvent(handler)),
 };
