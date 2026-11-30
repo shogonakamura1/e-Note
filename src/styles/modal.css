@@ -48,9 +48,10 @@
   overflow: auto;
   border-radius: var(--radius-paper);
   background-color: var(--paper);
+  /* モーダルは読む文が多いので、方眼はページの本文の列と同じくらい淡く */
   background-image:
-    linear-gradient(to right, rgb(225 234 228 / 0.55) 1px, transparent 1px),
-    linear-gradient(to bottom, rgb(225 234 228 / 0.55) 1px, transparent 1px);
+    linear-gradient(to right, rgb(225 234 228 / 0.3) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(225 234 228 / 0.3) 1px, transparent 1px);
   background-size: var(--grid) var(--grid);
   box-shadow: var(--shadow-float);
 }
