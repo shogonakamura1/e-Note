@@ -27,6 +27,8 @@ fn child_input(parent: &str, slug: &str, skip: Option<(&str, &str)>) -> CreateNo
             reason: reason.to_string(),
             trigger_type: trigger.to_string(),
         }),
+        body: String::new(),
+        closes: false,
     }
 }
 
@@ -91,8 +93,10 @@ fn ac2_to_4_sample_nodes_have_expected_states() {
     assert!(n3.config_error.is_none());
 
     let n4 = node(&s, "0004");
-    assert_eq!(n4.meta.node_type, NodeType::Question);
+    assert_eq!(n4.meta.node_type, NodeType::Issue);
+    assert_eq!(n4.meta.status, NodeStatus::Open);
     assert_eq!(n4.gate, GateState::Clear);
+    assert!(!n4.has_results && n4.runs.is_empty());
     assert!(n4.config_raw.is_none() && n4.config.is_none());
 
     assert!(s.issues.is_empty(), "{:?}", s.issues);
@@ -190,12 +194,9 @@ fn ac6_skip_with_presentation_defers_gate() {
 #[test]
 fn new_node_md_follows_convention() {
     let (_tmp, root) = sample_copy();
-    let mut input = child_input("0001", "q-why", None);
-    input.node_type = "question".into();
-    ops::create_node(&root, &input, NOW).unwrap();
-    let expected = "---\nid: \"0005\"\ntitle: top_p を下げる\nparent: \"0001\"\nstatus: draft\ntype: question\ncreated_at: 2026-11-13T12:34:56+09:00\nrationale: 温度ではなく top_p の効きを見たい\ndiff_override_reason: null\nprediction_locked_at: null\nprediction_hash: null\nprediction_late: false\nskip: null\n---\n\n## 問い\n\n## 予測\n\n## 予測とのズレ\n\n## 考察\n";
-    assert_eq!(node_md(&root, "0005-q-why"), expected);
-    assert!(!root.join("nodes/0005-q-why/config.yaml").exists());
+    ops::create_node(&root, &child_input("0001", "top-p", None), NOW).unwrap();
+    let expected = "---\nid: \"0005\"\ntitle: top_p を下げる\nparent: \"0001\"\nstatus: draft\ntype: experiment\ncreated_at: 2026-11-13T12:34:56+09:00\nrationale: 温度ではなく top_p の効きを見たい\ndiff_override_reason: null\nprediction_locked_at: null\nprediction_hash: null\nprediction_late: false\nskip: null\ncloses: false\n---\n\n## 問い\n\n## 予測\n\n## 予測とのズレ\n\n## 考察\n";
+    assert_eq!(node_md(&root, "0005-top-p"), expected);
 }
 
 #[test]
@@ -222,7 +223,10 @@ fn create_node_validates_input() {
             rationale: " ".into(),
             ..child_input("0001", "x", None)
         },
-        child_input("0004", "x", None),
+        CreateNodeInput {
+            node_type: "issue".into(),
+            ..child_input("0004", "x", None)
+        },
         child_input("0002", "x", Some(("  ", "next_child"))),
         child_input("0002", "x", Some(("r", "date"))),
     ];

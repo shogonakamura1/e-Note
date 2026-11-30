@@ -27,11 +27,6 @@ export interface TreePosition {
   y: number;
 }
 
-export interface TreeLayoutOptions {
-  rowHeight: number;
-  indent: number;
-}
-
 const DIGITS_ONLY = /^\d+$/;
 
 /** 数字だけの id は数値順（桁数が違っても正しく並ぶ）、それ以外は文字列順。 */
@@ -135,15 +130,88 @@ export function pathFromRoot(tree: TreeModel, id: string): string[] {
   return path.reverse();
 }
 
-/** インデント型レイアウト。x = depth * indent, y = 行番号 * rowHeight。 */
-export function layoutTree(
+/**
+ * id の親からたどって最初の experiment の id（issue を飛ばす）。無ければ null。
+ * 条件の diff の比較相手、ゲートを持つノード、書き出しの「条件」に使う（docs/architecture.md 5 章）。
+ */
+export function nearestExperimentAncestor(tree: TreeModel, id: string): string | null {
+  let current = tree.byId.get(id)?.parentId ?? null;
+  let guard = 0;
+  while (current !== null && guard <= tree.byId.size) {
+    const item = tree.byId.get(current);
+    if (!item) return null;
+    if (item.node.meta.type === "experiment") return current;
+    current = item.parentId;
+    guard += 1;
+  }
+  return null;
+}
+
+export interface CardSize {
+  width: number;
+  height: number;
+}
+
+export interface CanvasLayoutOptions {
+  /** 列（深さ）と列のあいだ。 */
+  columnGap: number;
+  /** 兄弟（同じ親の子の部分木）のあいだ。 */
+  rowGap: number;
+  /** ルートの部分木どうしのあいだ。 */
+  rootGap: number;
+}
+
+/** 深さごとの列の左端。列の幅はその深さのカードの最大幅。 */
+function columnXs(tree: TreeModel, sizeOf: (id: string) => CardSize, gap: number): number[] {
+  const widths: number[] = [];
+  for (const [id, item] of tree.byId) {
+    widths[item.depth] = Math.max(widths[item.depth] ?? 0, sizeOf(id).width);
+  }
+  const xs: number[] = [];
+  let x = 0;
+  for (let depth = 0; depth < widths.length; depth += 1) {
+    xs[depth] = x;
+    x += (widths[depth] ?? 0) + gap;
+  }
+  return xs;
+}
+
+/**
+ * キャンバスの配置（docs/architecture.md 5 章）。親の右に子、親は自分の部分木の上端、
+ * 兄弟は前の兄弟の部分木の下端＋間隔から。複数のルートは上下に積む。
+ * 深さ優先の前順に置いていくので、大きさが変わったカードより前（上）と浅い列（左）は動かない。
+ */
+export function layoutCanvas(
   tree: TreeModel,
-  options: TreeLayoutOptions,
+  sizeOf: (id: string) => CardSize,
+  options: CanvasLayoutOptions,
 ): Map<string, TreePosition> {
+  const xs = columnXs(tree, sizeOf, options.columnGap);
   const positions = new Map<string, TreePosition>();
-  tree.order.forEach((id, row) => {
-    const depth = tree.byId.get(id)?.depth ?? 0;
-    positions.set(id, { x: depth * options.indent, y: row * options.rowHeight });
-  });
+  /** 置き終えたところまでの部分木の下端。 */
+  const bottom = new Map<string, number>();
+  const prevSibling = new Map<string, string>();
+  const link = (ids: readonly string[]) => ids.forEach((id, i) => i > 0 && prevSibling.set(id, ids[i - 1] ?? ""));
+  link(tree.rootIds);
+  for (const item of tree.byId.values()) link(item.childIds);
+
+  for (const id of tree.order) {
+    const item = tree.byId.get(id);
+    if (item === undefined) continue;
+    const prev = prevSibling.get(id);
+    const gap = item.parentId === null ? options.rootGap : options.rowGap;
+    const parentY = item.parentId === null ? 0 : (positions.get(item.parentId)?.y ?? 0);
+    const y = prev === undefined ? parentY : (bottom.get(prev) ?? 0) + gap;
+    positions.set(id, { x: xs[item.depth] ?? 0, y });
+    const end = y + sizeOf(id).height;
+    // 自分と祖先の「部分木の下端」を伸ばす
+    let cursor: string | null = id;
+    let guard = 0;
+    while (cursor !== null && guard <= tree.byId.size) {
+      bottom.set(cursor, Math.max(bottom.get(cursor) ?? end, end));
+      cursor = tree.byId.get(cursor)?.parentId ?? null;
+      guard += 1;
+    }
+  }
   return positions;
 }

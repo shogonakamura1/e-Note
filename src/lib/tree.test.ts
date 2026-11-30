@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildTree, layoutTree, pathFromRoot } from "./tree";
+import { buildTree, layoutCanvas, nearestExperimentAncestor, pathFromRoot } from "./tree";
 import { makeNode } from "./testFixtures";
 import type { ExperimentNode } from "./types";
 
@@ -137,19 +137,144 @@ describe("pathFromRoot", () => {
   });
 });
 
-describe("layoutTree", () => {
-  it("positions rows by order and indents by depth", () => {
-    const tree = buildTree([
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+const OPTIONS = { columnGap: 60, rowGap: 16, rootGap: 40 };
+
+function boxes(
+  nodes: readonly ExperimentNode[],
+  sizes: Record<string, { width: number; height: number }>,
+  fallback = { width: 200, height: 100 },
+): Map<string, Box> {
+  const tree = buildTree(nodes);
+  const sizeOf = (id: string) => sizes[id] ?? fallback;
+  const layout = layoutCanvas(tree, sizeOf, OPTIONS);
+  return new Map([...layout].map(([id, p]) => [id, { ...p, ...sizeOf(id) }]));
+}
+
+function overlaps(a: Box, b: Box): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+function expectNoOverlap(layout: ReadonlyMap<string, Box>) {
+  const list = [...layout.entries()];
+  for (let i = 0; i < list.length; i += 1) {
+    for (let j = i + 1; j < list.length; j += 1) {
+      expect(overlaps(list[i][1], list[j][1]), `${list[i][0]} と ${list[j][0]} が重なる`).toBe(false);
+    }
+  }
+}
+
+describe("layoutCanvas", () => {
+  const sample = [n("0001", null), n("0002", "0001"), n("0003", "0001"), n("0004", "0001"), n("0005", "0002")];
+
+  it("親の右に子を置き、列の x はその深さのカードの最大幅の累積", () => {
+    const layout = boxes(sample, { "0002": { width: 880, height: 600 } });
+    expect(layout.get("0001")).toMatchObject({ x: 0, y: 0 });
+    expect(layout.get("0002")?.x).toBe(200 + 60);
+    expect(layout.get("0003")?.x).toBe(200 + 60);
+    expect(layout.get("0005")?.x).toBe(200 + 60 + 880 + 60);
+  });
+
+  it("親は自分の部分木の上端に揃い、兄弟は上下に間隔を空けて積む", () => {
+    const layout = boxes(sample, { "0002": { width: 200, height: 120 }, "0005": { width: 200, height: 300 } });
+    expect(layout.get("0002")?.y).toBe(layout.get("0001")?.y);
+    expect(layout.get("0005")?.y).toBe(layout.get("0002")?.y);
+    // 0002 の部分木（0005 が高い）の下端 + 間隔
+    expect(layout.get("0003")?.y).toBe(300 + 16);
+    expect(layout.get("0004")?.y).toBe(300 + 16 + 100 + 16);
+  });
+
+  it("大きさがばらばらでも重ならない", () => {
+    const nodes = [
+      n("0001", null),
+      n("0002", "0001"),
+      n("0003", "0002"),
+      n("0004", "0002"),
+      n("0005", "0001"),
+      n("0006", "0005"),
+      n("0007", null),
+    ];
+    const sizes = {
+      "0001": { width: 280, height: 40 },
+      "0002": { width: 880, height: 700 },
+      "0003": { width: 120, height: 900 },
+      "0004": { width: 400, height: 20 },
+      "0005": { width: 280, height: 260 },
+      "0006": { width: 600, height: 50 },
+      "0007": { width: 900, height: 90 },
+    };
+    expectNoOverlap(boxes(nodes, sizes));
+  });
+
+  it("複数のルート・存在しない親・循環があっても、全ノードを 1 回ずつ重ならずに置く", () => {
+    const nodes = [n("0001", null), n("0002", "0009"), n("0003", "0004"), n("0004", "0003"), n("0005", "0001"), n("0006", null)];
+    const layout = boxes(nodes, {});
+    expect([...layout.keys()].sort()).toEqual(["0001", "0002", "0003", "0004", "0005", "0006"]);
+    expectNoOverlap(layout);
+    // ルートは上下に積む（同じ列）
+    const rootXs = ["0001", "0002", "0003", "0004", "0006"].map((id) => layout.get(id)?.x);
+    expect(new Set(rootXs)).toEqual(new Set([0]));
+  });
+
+  it("大きさが変わったカードより上・左のカードは動かない", () => {
+    const nodes = [
       n("0001", null),
       n("0002", "0001"),
       n("0003", "0002"),
       n("0004", "0001"),
-    ]);
-    const layout = layoutTree(tree, { rowHeight: 40, indent: 24 });
-    expect(layout.get("0001")).toEqual({ x: 0, y: 0 });
-    expect(layout.get("0002")).toEqual({ x: 24, y: 40 });
-    expect(layout.get("0003")).toEqual({ x: 48, y: 80 });
-    expect(layout.get("0004")).toEqual({ x: 24, y: 120 });
-    expect(layout.size).toBe(4);
+      n("0005", "0004"),
+      n("0006", null),
+    ];
+    const before = boxes(nodes, {});
+    const after = boxes(nodes, { "0004": { width: 880, height: 640 } });
+    // 0004 より上（深さ優先で前）のカードは上下に動かない
+    for (const id of ["0001", "0002", "0003"]) {
+      expect(after.get(id)?.y, id).toBe(before.get(id)?.y);
+    }
+    // 0004 の列とそれより左の列は横にも動かない（0003 は 0004 より右の列なので右へずれてよい）
+    for (const id of ["0001", "0002"]) {
+      expect(after.get(id)?.x, id).toBe(before.get(id)?.x);
+    }
+    expect(after.get("0004")?.y).toBe(before.get("0004")?.y);
+    // 下・右は動く
+    expect(after.get("0005")?.x).toBeGreaterThan(before.get("0005")?.x ?? 0);
+    expect(after.get("0006")?.y).toBeGreaterThan(before.get("0006")?.y ?? 0);
+    expectNoOverlap(after);
+  });
+
+  it("ノードが無ければ空", () => {
+    expect(layoutCanvas(buildTree([]), () => ({ width: 1, height: 1 }), OPTIONS).size).toBe(0);
+  });
+});
+
+describe("nearestExperimentAncestor", () => {
+  const issue = (id: string, parent: string | null) => makeNode({ id, parent, meta: { type: "issue", status: "open" } });
+
+  it("親が実験ならその親", () => {
+    const tree = buildTree([n("0001", null), n("0002", "0001")]);
+    expect(nearestExperimentAncestor(tree, "0002")).toBe("0001");
+  });
+
+  it("親が issue なら、issue を飛ばしていちばん近い祖先の実験", () => {
+    const tree = buildTree([n("0001", null), issue("0002", "0001"), n("0003", "0002")]);
+    expect(nearestExperimentAncestor(tree, "0003")).toBe("0001");
+  });
+
+  it("祖先に実験が無い・ルート・無い id なら null", () => {
+    const tree = buildTree([issue("0001", null), n("0002", "0001"), n("0003", null)]);
+    expect(nearestExperimentAncestor(tree, "0002")).toBeNull();
+    expect(nearestExperimentAncestor(tree, "0003")).toBeNull();
+    expect(nearestExperimentAncestor(tree, "0099")).toBeNull();
+  });
+
+  it("循環していても止まる（ルート扱い）", () => {
+    const tree = buildTree([n("0001", "0002"), n("0002", "0001")]);
+    expect(nearestExperimentAncestor(tree, "0001")).toBeNull();
   });
 });

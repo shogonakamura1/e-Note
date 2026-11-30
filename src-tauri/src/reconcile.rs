@@ -6,12 +6,13 @@ use crate::fm_edit;
 use crate::frontmatter::{self, FmValue};
 use crate::fsutil::{rel_path, write_if_unchanged};
 use crate::model::{
-    ExperimentNode, GateState, NodeMeta, NodeSections, NodeStatus, NodeType, PredictionState,
-    ProjectIssue, ProjectSnapshot, SkipInfo, SkipTriggerType,
+    ExperimentNode, GateState, IssueCloseReason, NodeMeta, NodeSections, NodeStatus,
+    PredictionState, ProjectIssue, ProjectSnapshot, SkipInfo, SkipTriggerType,
 };
 use crate::scan::{self, ScanOutput};
 use crate::sections::normalize;
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 use std::path::Path;
 
 /// 正規化した予測の sha256（hex）。
@@ -36,7 +37,7 @@ pub fn is_reviewed(sections: &NodeSections) -> bool {
     !is_blank(&sections.gap) && !is_blank(&sections.discussion)
 }
 
-/// 3.3 の規則を順に当てた新しいメタ。
+/// 3.3 の規則 1〜5 を順に当てた新しいメタ。issue には当てない（そのまま返す）。
 pub fn apply_rules(
     meta: &NodeMeta,
     sections: &NodeSections,
@@ -44,6 +45,9 @@ pub fn apply_rules(
     now: &str,
 ) -> NodeMeta {
     let mut m = meta.clone();
+    if m.is_issue() {
+        return m;
+    }
     let current_hash = prediction_hash(&sections.prediction);
     let reviewed = is_reviewed(sections);
     if has_results && m.prediction_locked_at.is_none() {
@@ -136,7 +140,7 @@ pub fn derive_states(node: ExperimentNode) -> ExperimentNode {
 }
 
 pub fn prediction_state(meta: &NodeMeta, sections: &NodeSections) -> PredictionState {
-    if meta.prediction_locked_at.is_none() {
+    if meta.is_issue() || meta.prediction_locked_at.is_none() {
         return PredictionState::Open;
     }
     let hash = meta.prediction_hash.as_deref();
@@ -155,7 +159,7 @@ pub fn prediction_state(meta: &NodeMeta, sections: &NodeSections) -> PredictionS
 }
 
 pub fn gate_state(meta: &NodeMeta, sections: &NodeSections) -> GateState {
-    if meta.node_type == NodeType::Question || is_reviewed(sections) {
+    if meta.is_issue() || is_reviewed(sections) {
         return GateState::Clear;
     }
     match meta.active_skip().map(|s| s.trigger_type) {
@@ -183,32 +187,80 @@ pub fn load_project(root: &Path, now: &str) -> AppResult<ProjectSnapshot> {
 fn reconcile_files(root: &Path, scanned: &ScanOutput, now: &str) -> (bool, Vec<ProjectIssue>) {
     let mut written = false;
     let mut issues = Vec::new();
+    let mut closed: HashSet<&str> = HashSet::new();
     for node in &scanned.snapshot.nodes {
-        let Some(file) = scanned.files.get(&node.id) else {
-            continue;
-        };
         let after = apply_rules(&node.meta, &node.sections, node.has_results, now);
         let updates = meta_updates(&node.meta, &after);
         if updates.is_empty() {
             continue;
         }
-        let rel = rel_path(root, &file.path);
-        let fail = |msg: String| ProjectIssue::error(Some(&node.id), &rel, msg);
-        match fm_edit::apply_verified(&file.text, &updates) {
-            Ok(text) if text != file.text => {
-                match write_if_unchanged(root, &file.path, &file.text, &text) {
-                    Ok(w) => written |= w,
-                    Err(e) => issues.push(fail(format!(
-                        "予測ロック・ステータスを書き込めませんでした: {}",
-                        e.message
-                    ))),
+        match write_node(root, scanned, &node.id, &updates) {
+            Ok(false) => {}
+            Ok(true) => {
+                written = true;
+                // 規則 6：reviewed に「変わった」ときだけ（状態ではなく出来事）。
+                let target = became_reviewed(&node.meta, &after)
+                    .then(|| issue_to_close(&scanned.snapshot, &after))
+                    .flatten()
+                    .filter(|issue| closed.insert(issue.id.as_str()));
+                if let Some(issue) = target {
+                    let updates = frontmatter::issue_state_updates(
+                        NodeStatus::Closed,
+                        Some(now),
+                        Some(&node.id),
+                        Some(IssueCloseReason::Completed),
+                    );
+                    match write_node(root, scanned, &issue.id, &updates) {
+                        Ok(_) => {}
+                        Err(e) => issues.push(e),
+                    }
                 }
             }
-            Ok(_) => {}
-            Err(e) => issues.push(fail(e.message())),
+            Err(e) => issues.push(e),
         }
     }
     (written, issues)
+}
+
+/// スキャン時のテキストに検証つきの差し替えを当て、ファイルがスキャン時のままなら書く。書いたら true。
+fn write_node(
+    root: &Path,
+    scanned: &ScanOutput,
+    id: &str,
+    updates: &[(&str, FmValue)],
+) -> Result<bool, ProjectIssue> {
+    let Some(file) = scanned.files.get(id) else {
+        return Ok(false);
+    };
+    let rel = rel_path(root, &file.path);
+    let text = fm_edit::apply_verified(&file.text, updates)
+        .map_err(|e| ProjectIssue::error(Some(id), &rel, e.message()))?;
+    if text == file.text {
+        return Ok(false);
+    }
+    write_if_unchanged(root, &file.path, &file.text, &text).map_err(|e| {
+        ProjectIssue::error(
+            Some(id),
+            &rel,
+            format!(
+                "予測ロック・ステータスを書き込めませんでした: {}",
+                e.message
+            ),
+        )
+    })
+}
+
+fn became_reviewed(before: &NodeMeta, after: &NodeMeta) -> bool {
+    before.status != NodeStatus::Reviewed && after.status == NodeStatus::Reviewed
+}
+
+/// `closes: true` の実験の親が open の issue なら、その issue。
+fn issue_to_close<'a>(snapshot: &'a ProjectSnapshot, exp: &NodeMeta) -> Option<&'a ExperimentNode> {
+    if !exp.closes {
+        return None;
+    }
+    let parent = snapshot.node(exp.parent.as_deref()?)?;
+    (parent.meta.is_issue() && parent.meta.status == NodeStatus::Open).then_some(parent)
 }
 
 /// いまのローカル時刻（RFC 3339・秒精度・ローカルのオフセット）。
@@ -221,6 +273,7 @@ pub fn now_rfc3339() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::NodeType;
 
     const NOW: &str = "2026-11-13T12:00:00+09:00";
 
@@ -238,6 +291,10 @@ mod tests {
             prediction_hash: None,
             prediction_late: false,
             skip: None,
+            closes: false,
+            closed_at: None,
+            closed_by: None,
+            close_reason: None,
         }
     }
 
@@ -366,7 +423,7 @@ mod tests {
             GateState::Clear
         );
         let q = NodeMeta {
-            node_type: NodeType::Question,
+            node_type: NodeType::Issue,
             ..meta()
         };
         assert_eq!(gate_state(&q, &empty), GateState::Clear);
@@ -380,6 +437,20 @@ mod tests {
             ..meta()
         };
         assert_eq!(gate_state(&later, &empty), GateState::Required);
+    }
+
+    #[test]
+    fn rules_do_not_touch_issues() {
+        let issue = NodeMeta {
+            node_type: NodeType::Issue,
+            status: NodeStatus::Open,
+            skip: Some(skip(SkipTriggerType::NextChild)),
+            ..meta()
+        };
+        let s = sections("", "g", "d");
+        assert_eq!(apply_rules(&issue, &s, true, NOW), issue);
+        assert_eq!(prediction_state(&issue, &s), PredictionState::Open);
+        assert_eq!(gate_state(&issue, &sections("", "", "")), GateState::Clear);
     }
 
     #[test]

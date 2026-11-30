@@ -5,7 +5,7 @@ import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/controls.css";
 import "./styles/topbar.css";
-import "./styles/tree.css";
+import "./styles/canvas.css";
 import "./styles/page.css";
 import "./styles/slip.css";
 import "./styles/stamps.css";

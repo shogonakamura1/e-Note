@@ -4,7 +4,7 @@ mod common;
 
 use common::{NOW, node_md, sample_copy, write};
 use e_note_lib::error::ErrorCode;
-use e_note_lib::model::{ExperimentsMdState, NodeMetaPatch, NodeStatus, NodeType, ProjectSnapshot};
+use e_note_lib::model::{ExperimentsMdState, NodeMetaPatch, NodeStatus, ProjectSnapshot};
 use e_note_lib::ops;
 use e_note_lib::reconcile::load_project;
 use e_note_lib::templates::EXPERIMENTS_MD;
@@ -52,7 +52,7 @@ fn update_meta_changes_only_given_fields() {
 }
 
 #[test]
-fn update_meta_rejects_status_and_type_changes_after_results() {
+fn update_meta_rejects_status_changes_after_results() {
     let (_tmp, root) = sample_copy();
     let status = NodeMetaPatch {
         status: Some("draft".into()),
@@ -73,39 +73,6 @@ fn update_meta_rejects_status_and_type_changes_after_results() {
             .unwrap_err()
             .code,
         ErrorCode::InvalidInput
-    );
-    let to_q = NodeMetaPatch {
-        node_type: Some("question".into()),
-        ..Default::default()
-    };
-    assert_eq!(
-        ops::update_node_meta(&root, "0002", &to_q, NOW)
-            .unwrap_err()
-            .code,
-        ErrorCode::InvalidInput
-    );
-}
-
-#[test]
-fn question_with_children_cannot_be_made_and_experiment_gets_parent_config() {
-    let (_tmp, root) = sample_copy();
-    // 0003 は結果が無く、子も無い → question にできる
-    let to_q = NodeMetaPatch {
-        node_type: Some("question".into()),
-        ..Default::default()
-    };
-    let s = ops::update_node_meta(&root, "0003", &to_q, NOW).unwrap();
-    assert_eq!(s.node("0003").unwrap().meta.node_type, NodeType::Question);
-    // 0004 を実験にすると親 0001 の config.yaml がコピーされる
-    let to_e = NodeMetaPatch {
-        node_type: Some("experiment".into()),
-        ..Default::default()
-    };
-    let s = ops::update_node_meta(&root, "0004", &to_e, NOW).unwrap();
-    assert_eq!(s.node("0004").unwrap().meta.node_type, NodeType::Experiment);
-    assert_eq!(
-        fs::read(root.join("nodes/0004-q-iupac/config.yaml")).unwrap(),
-        fs::read(root.join("nodes/0001-baseline/config.yaml")).unwrap()
     );
 }
 
@@ -236,21 +203,4 @@ fn heading_hidden_behind_lone_cr_is_rejected() {
     assert!(
         node_md(&root, "0002-list-format").contains(&before[before.find("## 問い").unwrap()..])
     );
-}
-
-#[test]
-fn question_to_experiment_writes_node_md_before_config() {
-    let (_tmp, root) = sample_copy();
-    // frontmatter が想定外の書式（type の前に空白）で書き換えられないなら、config.yaml も作らない
-    let md = node_md(&root, "0004-q-iupac").replace("type: question", "type : question");
-    write(&root, "nodes/0004-q-iupac/node.md", &md);
-    let to_e = NodeMetaPatch {
-        node_type: Some("experiment".into()),
-        ..Default::default()
-    };
-    let err = ops::update_node_meta(&root, "0004", &to_e, NOW).unwrap_err();
-    assert_eq!(err.code, ErrorCode::Parse);
-    assert!(err.message.contains("type"));
-    assert!(!root.join("nodes/0004-q-iupac/config.yaml").exists());
-    assert_eq!(node_md(&root, "0004-q-iupac"), md);
 }

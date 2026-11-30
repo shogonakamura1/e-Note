@@ -1,6 +1,6 @@
 /** 規約の警告：issues があるときだけ出す。押すと一覧、ノードに結びつくものは選ぶとそのノードへ。 */
 import type { ProjectIssue } from "../../lib/types";
-import { selectNode } from "../../state/projectActions";
+import { openCard } from "../../state/projectActions";
 import { Popover } from "../ui/Popover";
 
 export interface IssuesButtonProps {
@@ -38,7 +38,7 @@ export function IssuesButton({ issues }: IssuesButtonProps) {
                   onClick={() => {
                     if (issue.nodeId === null) return;
                     close();
-                    void selectNode(issue.nodeId);
+                    void openCard(issue.nodeId);
                   }}
                 >
                   <span className="issue-item__path">{issue.path}</span>

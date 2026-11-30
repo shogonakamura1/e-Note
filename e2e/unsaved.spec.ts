@@ -3,7 +3,7 @@
  * 衝突中・明示保存の編集中は「保存できていない」、ロックに間に合わなかった入力、未保存の印。
  */
 import { expect, test, type Page } from "@playwright/test";
-import { addRun, dialog, openSample, savedSection, selectNode, treeCard } from "./helpers";
+import { addRun, dialog, openPage, openSample, savedSection, selectNode, tryOpenCard } from "./helpers";
 
 interface ExitMock {
   requestExit(): Promise<boolean>;
@@ -82,9 +82,9 @@ test("衝突中の欄があると別のノードへ移らず、どの欄かを�
   await editExternally(page, "0003", "gap", "AI が書いた内容");
   await expect(page.locator(".conflict")).toBeVisible();
 
-  await treeCard(page, "0001").click();
+  await tryOpenCard(page, "0001");
   await expect(toast(page)).toContainText("予測とのズレ");
-  await expect(page.locator('.node-page[aria-label^="0003 "]')).toBeVisible();
+  await expect(openPage(page, "0003")).toBeVisible();
   await expect(page.locator("#field-gap")).toHaveValue("自分の書きかけ");
 });
 
@@ -94,9 +94,9 @@ test("config.yaml を編集したまま別のノードへ移ろうとすると�
   const editor = page.getByRole("textbox", { name: "config.yaml" });
   await editor.fill(`${await editor.inputValue()}# 書きかけ\n`);
 
-  await treeCard(page, "0001").click();
+  await tryOpenCard(page, "0001");
   await expect(toast(page)).toContainText("config.yaml の編集が保存されていません");
-  await expect(page.locator('.node-page[aria-label^="0003 "]')).toBeVisible();
+  await expect(openPage(page, "0003")).toBeVisible();
   await expect(editor).toHaveValue(/# 書きかけ/);
 });
 
@@ -108,9 +108,9 @@ test("保存に失敗した欄には「未保存」の印が出て、移動は�
   const mark = page.getByRole("button", { name: /未保存/ });
   await expect(mark).toBeVisible();
 
-  await treeCard(page, "0001").click();
+  await tryOpenCard(page, "0001");
   await expect(toast(page)).toContainText("保存されていない入力があるので");
-  await expect(page.locator('.node-page[aria-label^="0003 "]')).toBeVisible();
+  await expect(openPage(page, "0003")).toBeVisible();
 
   await failWrites(page, false);
   await mark.click();
@@ -137,7 +137,7 @@ test("予測を打っている最中にロックされたら、保存は送ら�
 
 test("モーダルの textarea で変換中に Esc を押しても、モーダルは閉じない", async ({ page }) => {
   await selectNode(page, "0002");
-  await page.getByRole("button", { name: "子ノードを作る" }).click();
+  await page.getByRole("button", { name: "実験を作る", exact: true }).click();
   await dialog(page).getByRole("button", { name: "理由を書いてスキップ" }).click();
   const reason = dialog(page).getByLabel(/考察を書かない理由/);
   await reason.click();
@@ -154,7 +154,7 @@ test("モーダルの textarea で変換中に Esc を押しても、モーダ�
 
 test("作成の流れを閉じると、始めたボタンへフォーカスが戻る", async ({ page }) => {
   await selectNode(page, "0002");
-  const create = page.getByRole("button", { name: "子ノードを作る" });
+  const create = page.getByRole("button", { name: "実験を作る", exact: true });
   await create.click();
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);

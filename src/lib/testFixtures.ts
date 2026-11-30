@@ -53,6 +53,10 @@ export function makeNode(spec: NodeSpec): ExperimentNode {
     predictionHash: null,
     predictionLate: false,
     skip: null,
+    closes: false,
+    closedAt: null,
+    closedBy: null,
+    closeReason: null,
     ...spec.meta,
   };
   return {
@@ -212,8 +216,8 @@ export function makeSampleNodes(): ExperimentNode[] {
       title: "IUPAC名だけ極端に弱い？",
       parent: "0001",
       meta: {
-        type: "question",
-        status: "draft",
+        type: "issue",
+        status: "open",
         createdAt: "2026-11-10T12:00:00+09:00",
         rationale: "ベースラインの誤答を見ていて気になった",
       },

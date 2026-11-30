@@ -54,9 +54,13 @@ const untilSnapshot = async (predicate, timeoutMs = 60000) => {
   return null;
 };
 const nodeOf = (snap, id) => snap.nodes.find((n) => n.id === id);
+/** カードを開く（キャンバス上の閉じたカードを押す）。すでに開いていればそのページを返す。 */
+const openedPage = (id) => one(`.node-page[aria-label^="${id} "]`);
 const selectNode = async (id) => {
-  one(`[data-tree-id="${id}"]`).click();
-  return until(() => one(`.node-page[aria-label^="${id} "]`));
+  if (openedPage(id)) return openedPage(id);
+  const card = await until(() => one(`[data-card-id="${id}"]`));
+  card?.click();
+  return until(() => openedPage(id));
 };
 const rejectionOf = async (promise) => {
   try {
@@ -66,4 +70,5 @@ const rejectionOf = async (promise) => {
     return error;
   }
 };
-const booted = () => until(() => one(".node-page"), 10000);
+/** キャンバスがカードを測り終えて並んだ（閉じたカードか開いたカードが見えている）。 */
+const booted = () => until(() => one(".canvas.is-settled [data-card-id], .canvas.is-settled .open-card"), 10000);

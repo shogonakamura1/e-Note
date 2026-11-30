@@ -11,6 +11,8 @@ import { useDraftField } from "../../hooks/useDraftField";
 import { sameText } from "../../state/draftMachine";
 import { AutoTextarea } from "../ui/AutoTextarea";
 import { ConflictNotice } from "./ConflictNotice";
+import { useStashTarget } from "./nodePageContext";
+import { OrphanNotes } from "./OrphanNotes";
 
 export interface PenFieldProps {
   fieldId: string;
@@ -62,7 +64,7 @@ function UnsavedMark({ onRetry, saving }: UnsavedMarkProps) {
 
 export function PenField(props: PenFieldProps) {
   const { fieldId, label, remote, onSave, placeholder, readOnly = false, minRows = 1, size = "body", aside, hint } = props;
-  const field = useDraftField({ remote, save: onSave, label, disabled: readOnly });
+  const field = useDraftField({ remote, save: onSave, label, disabled: readOnly, stashAs: useStashTarget(fieldId) });
   const isEmpty = (readOnly ? remote : field.value).trim() === "";
   const late = readOnly && !sameText(field.value, remote) ? field.value : null;
 
@@ -97,6 +99,7 @@ export function PenField(props: PenFieldProps) {
         <ConflictNotice external={field.conflict} onAccept={field.acceptRemote} onKeepMine={field.keepMine} />
       ) : null}
       {late !== null && late.trim() !== "" ? <LateInput text={late} /> : null}
+      <OrphanNotes field={fieldId} />
       {hint ? <p className="pen-field__hint">{hint}</p> : null}
     </div>
   );

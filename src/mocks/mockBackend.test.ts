@@ -15,6 +15,18 @@ const childInput = {
   slug: "few-shot",
   nodeType: "experiment" as const,
   rationale: "例示で上がるか",
+  body: "",
+  closes: false,
+};
+
+const issueInput = {
+  title: "few-shotも試したい",
+  slug: "few-shot-idea",
+  nodeType: "issue" as const,
+  rationale: "",
+  body: "例示を足したら複数化合物でも取りこぼさないか",
+  parentSkip: null,
+  closes: false,
 };
 
 describe("モックの初期データ（samples/llm-prompt-study と同じ）", () => {
@@ -29,7 +41,7 @@ describe("モックの初期データ（samples/llm-prompt-study と同じ）", 
     expect(node(snapshot, "0003").predictionState).toBe("open");
   });
 
-  it("ゲートは 0002 と 0003 が required、疑問ノードは clear", () => {
+  it("ゲートは 0002 と 0003 が required、issue（0004）は clear", () => {
     expect(node(snapshot, "0001").gate).toBe("clear");
     expect(node(snapshot, "0002").gate).toBe("required");
     expect(node(snapshot, "0003").gate).toBe("required");
@@ -130,5 +142,81 @@ describe("モックの宛先確認と通し番号", () => {
     const first = await backend.openProject(SAMPLE_ROOT);
     const second = await backend.saveSection(SAMPLE_ROOT, "0002", "gap", "ほぼ予測どおり");
     expect(second.revision).toBeGreaterThan(first.revision);
+  });
+});
+
+describe("モックの issue", () => {
+  it("サンプルの 0004 は open の issue として読む", async () => {
+    const s = await createMockBackend().openProject(SAMPLE_ROOT);
+    expect(node(s, "0004").meta).toMatchObject({ type: "issue", status: "open", closes: false, closeReason: null });
+    expect(node(s, "0004").hasResults).toBe(false);
+  });
+
+  it("考察が空の実験の下にも、ゲートなしで issue を書ける（負債は増えない）", async () => {
+    const backend = createMockBackend();
+    const root = (await backend.openProject(SAMPLE_ROOT)).root;
+    const { snapshot, nodeId } = await backend.createNode(root, { ...issueInput, parentId: "0002" });
+    expect(node(snapshot, nodeId).meta).toMatchObject({ type: "issue", status: "open", parent: "0002" });
+    expect(node(snapshot, nodeId).sections.question).toBe("例示を足したら複数化合物でも取りこぼさないか");
+    expect(node(snapshot, nodeId).configRaw).toBeNull();
+    expect(node(snapshot, "0002").meta.skip).toBeNull();
+  });
+
+  it("issue の下に issue は作れない", async () => {
+    const backend = createMockBackend();
+    const root = (await backend.openProject(SAMPLE_ROOT)).root;
+    await expect(backend.createNode(root, { ...issueInput, parentId: "0004" })).rejects.toMatchObject({ code: "invalid_input" });
+  });
+
+  it("issue から実験を作るときは、issue の親の実験のゲートを見て、そこに skip を書く。config は親の実験からコピー", async () => {
+    const backend = createMockBackend();
+    const root = (await backend.openProject(SAMPLE_ROOT)).root;
+    const { nodeId: issueId } = await backend.createNode(root, { ...issueInput, parentId: "0002" });
+    await expect(backend.createNode(root, { ...childInput, parentId: issueId, parentSkip: null })).rejects.toMatchObject({
+      code: "gate_required",
+    });
+    const { snapshot, nodeId } = await backend.createNode(root, {
+      ...childInput,
+      parentId: issueId,
+      parentSkip: { reason: "issue を先に試す", triggerType: "next_child" },
+      closes: true,
+    });
+    expect(node(snapshot, "0002").meta.skip?.reason).toBe("issue を先に試す");
+    expect(node(snapshot, issueId).meta.skip).toBeNull();
+    expect(node(snapshot, nodeId).configRaw).toBe(node(snapshot, "0002").configRaw);
+    expect(node(snapshot, nodeId).meta.closes).toBe(true);
+  });
+
+  it("closes の実験が考察済みに「なったとき」issue を閉じ、開き直したあとは閉じ直さない", async () => {
+    const backend = createMockBackend();
+    const root = (await backend.openProject(SAMPLE_ROOT)).root;
+    // 0001 は考察済みなので、0004（0001 の子の issue）から作る実験にはゲートが無い
+    const { nodeId } = await backend.createNode(root, { ...childInput, parentId: "0004", closes: true, parentSkip: null });
+    await window.__enoteMock?.addRun(nodeId, "seed0", { exact_match: 0.4 });
+    let s = (await backend.getSnapshot()) as ProjectSnapshot;
+    expect(node(s, "0004").meta.status).toBe("open");
+    await backend.saveSection(root, nodeId, "gap", "外れた");
+    s = await backend.saveSection(root, nodeId, "discussion", "IUPAC 名だけ弱いわけではなかった");
+    expect(node(s, nodeId).meta.status).toBe("reviewed");
+    expect(node(s, "0004").meta).toMatchObject({ status: "closed", closedBy: nodeId, closeReason: "completed" });
+
+    s = await backend.updateNodeMeta(root, "0004", { issueState: { status: "open" } });
+    expect(node(s, "0004").meta).toMatchObject({ status: "open", closedBy: null, closedAt: null, closeReason: null });
+    s = await backend.saveSection(root, nodeId, "discussion", "IUPAC 名だけ弱いわけではなかった（追記）");
+    expect(node(s, "0004").meta.status).toBe("open");
+  });
+
+  it("issue を手で見送りとして閉じられる。実験に issueState は使えない", async () => {
+    const backend = createMockBackend();
+    const root = (await backend.openProject(SAMPLE_ROOT)).root;
+    const s = await backend.updateNodeMeta(root, "0004", { issueState: { status: "closed", reason: "not_planned" } });
+    expect(node(s, "0004").meta).toMatchObject({ status: "closed", closeReason: "not_planned", closedBy: null });
+    await expect(backend.updateNodeMeta(root, "0001", { issueState: { status: "open" } })).rejects.toMatchObject({ code: "invalid_input" });
+  });
+
+  it("親が issue でない実験に closes: true は付けられない", async () => {
+    const backend = createMockBackend();
+    const root = (await backend.openProject(SAMPLE_ROOT)).root;
+    await expect(backend.updateNodeMeta(root, "0003", { closes: true })).rejects.toMatchObject({ code: "invalid_input" });
   });
 });

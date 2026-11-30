@@ -1,10 +1,11 @@
 /**
- * 条件（印字紙）。子は親との diff、ルートは全キーの一覧、疑問ノードは条件なし。
+ * 条件（印字紙）。いちばん近い祖先の実験との diff、比べる実験が無ければ全キーの一覧。issue のページには出さない。
  * diff・対照チェック・必須キーの判定は src/lib/configDiff の結果をそのまま使う。
  */
 import { useMemo, useState } from "react";
 import { findMissingRequired, flattenConfig, formatConfigValue, type ConfigDiffResult } from "../../lib/configDiff";
 import type { ExperimentNode, ProjectSnapshot } from "../../lib/types";
+import { OrphanNotes } from "../node-page/OrphanNotes";
 import { PageRow } from "../node-page/PageRow";
 import { ConfigEditor } from "./ConfigEditor";
 import { ControlCheckBand } from "./ControlCheckBand";
@@ -12,7 +13,10 @@ import { DiffEntryRow } from "./DiffEntryRow";
 
 export interface ConfigRowProps {
   node: ExperimentNode;
-  parent: ExperimentNode | null;
+  /** 比べる相手（いちばん近い祖先の実験。issue から生やした実験は issue の親の実験）。無ければ null。 */
+  base: ExperimentNode | null;
+  /** base が表示上の親でないとき（issue を挟むとき）の issue の id。 */
+  viaIssue: string | null;
   diff: ConfigDiffResult | null;
   template: ProjectSnapshot["template"];
   onSaveConfig: (content: string) => Promise<void>;
@@ -27,7 +31,7 @@ interface ListingProps {
   node: ExperimentNode;
 }
 
-type ConfigSlipProps = Pick<ConfigRowProps, "node" | "parent" | "diff">;
+type ConfigSlipProps = Pick<ConfigRowProps, "node" | "base" | "diff">;
 
 function Unchanged({ diff }: DiffViewProps) {
   const [open, setOpen] = useState(false);
@@ -83,7 +87,7 @@ function Listing({ node }: ListingProps) {
   );
 }
 
-function ConfigSlip({ node, parent, diff }: ConfigSlipProps) {
+function ConfigSlip({ node, base, diff }: ConfigSlipProps) {
   if (node.configError) {
     return (
       <>
@@ -93,23 +97,20 @@ function ConfigSlip({ node, parent, diff }: ConfigSlipProps) {
     );
   }
   if (node.configRaw === null) return <p className="slip__empty">config.yaml がありません。「config.yaml を編集」で作れます。</p>;
-  if (diff && parent) return <DiffBody diff={diff} />;
+  if (diff && base) return <DiffBody diff={diff} />;
   return <Listing node={node} />;
 }
 
-export function ConfigRow({ node, parent, diff, template, onSaveConfig, onSaveReason }: ConfigRowProps) {
+export function ConfigRow({ node, base, viaIssue, diff, template, onSaveConfig, onSaveReason }: ConfigRowProps) {
   const [editing, setEditing] = useState(false);
   const missing = useMemo(() => findMissingRequired(node.config, template), [node.config, template]);
 
-  if (node.meta.type === "question") {
-    return (
-      <PageRow label="条件" voice="slip">
-        <p className="page-row__quiet">疑問ノードに条件はありません。確かめると決めたら「実験にする」で実験ノードにできます。</p>
-      </PageRow>
-    );
-  }
-
-  const caption = parent && diff ? `config.yaml　親 ${parent.id} との差分` : "config.yaml";
+  const caption =
+    base && diff
+      ? viaIssue
+        ? `config.yaml　${base.id} との差分（issue #${viaIssue} を挟む）`
+        : `config.yaml　親 ${base.id} との差分`
+      : "config.yaml";
   return (
     <PageRow label="条件" voice="slip" note={diff ? `変更 ${diff.countedChangeCount} キー` : null}>
       {diff?.needsControlReason ? (
@@ -140,9 +141,10 @@ export function ConfigRow({ node, parent, diff, template, onSaveConfig, onSaveRe
             onClose={() => setEditing(false)}
           />
         ) : (
-          <ConfigSlip node={node} parent={parent} diff={diff} />
+          <ConfigSlip node={node} base={base} diff={diff} />
         )}
       </div>
+      <OrphanNotes field="config.yaml" />
     </PageRow>
   );
 }

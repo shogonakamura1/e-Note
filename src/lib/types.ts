@@ -14,7 +14,8 @@ export type JsonValue =
   | JsonValue[]
   | { [key: string]: JsonValue };
 
-export type NodeStatus =
+/** 実験ノードのステータス。 */
+export type ExperimentStatus =
   | "draft"
   | "planned"
   | "running"
@@ -22,10 +23,24 @@ export type NodeStatus =
   | "reviewed"
   | "skipped";
 
+/** issue ノードのステータス。 */
+export type IssueStatus = "open" | "closed";
+
+/** experiment なら ExperimentStatus、issue なら IssueStatus のどれか。 */
+export type NodeStatus = ExperimentStatus | IssueStatus;
+
 /** 結果が無いあいだだけ人間が手で切り替えられるステータス。done 以降はアプリが決める。 */
 export type ManualNodeStatus = "draft" | "planned" | "running";
 
-export type NodeType = "experiment" | "question";
+/**
+ * - experiment: 実験（1 ノード＝1 条件設定）
+ * - issue: 実験の途中でも書ける「次にやりたいこと・疑問」。そこから実験を生やす（GitHub の issue → PR）。
+ *   ファイル上の旧名 `question` も issue として読む。
+ */
+export type NodeType = "experiment" | "issue";
+
+/** issue を閉じた理由。completed＝解決した、not_planned＝やらないと決めた。 */
+export type IssueCloseReason = "completed" | "not_planned";
 
 export type SkipTriggerType =
   | "next_child"
@@ -60,6 +75,17 @@ export interface NodeMeta {
   predictionHash: string | null;
   predictionLate: boolean;
   skip: SkipInfo | null;
+  /**
+   * experiment のみ。親が issue のとき、この実験が考察済み（reviewed）になったらその issue を閉じる
+   * （GitHub の「Closes #番号」）。それ以外は false。
+   */
+  closes: boolean;
+  /** issue のみ。閉じた日時。開いていれば null。 */
+  closedAt: string | null;
+  /** issue のみ。自動で閉じたときの実験の id。手で閉じた・開いているときは null。 */
+  closedBy: string | null;
+  /** issue のみ。閉じた理由。開いていれば null。 */
+  closeReason: IssueCloseReason | null;
 }
 
 /** node.md 本文の4セクション。前後の空行を除いた本文。 */
@@ -179,16 +205,27 @@ export interface ParentSkipInput {
 }
 
 export interface CreateNodeInput {
-  /** null ならルートノードを作る。 */
+  /**
+   * null ならルートを作る。
+   * - experiment の親：experiment か issue（issue から実験を生やす）
+   * - issue の親：experiment か null（issue の下に issue は作れない）
+   */
   parentId: string | null;
   title: string;
   /** フォルダ名の後半。`^[a-z0-9][a-z0-9-]{0,39}$` */
   slug: string;
   nodeType: NodeType;
-  /** 次の判断（なぜこのノードを作るか）。必須。 */
+  /** 次の判断（なぜこのノードを作るか）。experiment では必須、issue では任意（空文字可）。 */
   rationale: string;
-  /** 親のゲートが required のときだけ必要。親に skip を記録してから子を作る。 */
+  /** issue のみ。本文（node.md の「## 問い」に書く）。experiment では空文字。 */
+  body: string;
+  /**
+   * experiment のみ。ゲートを持つノード（親が experiment ならその親、親が issue ならその issue の親の実験）の
+   * gate が required のときだけ必要。そのノードに skip を記録してから作る。issue を作るときは無視される。
+   */
   parentSkip: ParentSkipInput | null;
+  /** experiment で親が issue のときだけ意味を持つ（`NodeMeta.closes`）。それ以外は false を送る。 */
+  closes: boolean;
 }
 
 export interface CreateNodeResult {
@@ -200,10 +237,19 @@ export interface CreateNodeResult {
 export interface NodeMetaPatch {
   title?: string;
   rationale?: string;
+  /** experiment のみ。 */
   diffOverrideReason?: string;
+  /** experiment のみ。結果が入ったあとは変えられない。 */
   status?: ManualNodeStatus;
-  nodeType?: NodeType;
+  /** experiment のみ。親が issue でないときは false しか受け付けない。 */
+  closes?: boolean;
+  /** issue のみ。閉じる（理由つき）か、開き直す。 */
+  issueState?: IssueStatePatch;
 }
+
+export type IssueStatePatch =
+  | { status: "closed"; reason: IssueCloseReason }
+  | { status: "open" };
 
 export type BackendErrorCode =
   | "no_project"

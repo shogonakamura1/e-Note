@@ -9,6 +9,8 @@ import remarkGfm from "remark-gfm";
 import { useDraftField } from "../../../hooks/useDraftField";
 import { AutoTextarea } from "../../ui/AutoTextarea";
 import { ConflictNotice } from "../ConflictNotice";
+import { useStashTarget } from "../nodePageContext";
+import { OrphanNotes } from "../OrphanNotes";
 
 export interface SummaryBlockProps {
   summary: string | null;
@@ -40,7 +42,13 @@ interface SummaryEditorProps {
 }
 
 function SummaryEditor({ summary, onSave, onClose }: SummaryEditorProps) {
-  const field = useDraftField({ remote: summary, save: onSave, autosave: false, label: "summary.md" });
+  const field = useDraftField({
+    remote: summary,
+    save: onSave,
+    autosave: false,
+    label: "summary.md",
+    stashAs: useStashTarget("summary.md"),
+  });
   return (
     <div className="summary-editor">
       <AutoTextarea className="summary-editor__input" aria-label="summary.md" spellCheck={false} minRows={5} {...field.inputProps} />
@@ -48,7 +56,15 @@ function SummaryEditor({ summary, onSave, onClose }: SummaryEditorProps) {
         <ConflictNotice external={field.conflict} onAccept={field.acceptRemote} onKeepMine={field.keepMine} />
       ) : null}
       <div className="config-editor__actions">
-        <button type="button" className="btn btn--quiet" onClick={onClose}>
+        <button
+          type="button"
+          className="btn btn--quiet"
+          onClick={() => {
+            // 自分でやめたので、下書きは捨てる（退避しない）
+            field.discard();
+            onClose();
+          }}
+        >
           やめる
         </button>
         <button
@@ -87,6 +103,7 @@ export function SummaryBlock({ summary, onSave }: SummaryBlockProps) {
           </ReactMarkdown>
         </div>
       )}
+      <OrphanNotes field="summary.md" />
     </div>
   );
 }

@@ -104,12 +104,19 @@ export function parseNodeMd(raw: string): { meta: NodeMeta; sections: NodeSectio
   if (!m) throw new Error("frontmatter がありません");
   const fm = parseMiniYaml(m[1]);
   if (!fm || typeof fm !== "object" || Array.isArray(fm)) throw new Error("frontmatter が読めません");
+  // 旧名 question は issue として読む。issue の status は closed 以外を open として読む
+  const rawType = str(fm.type) ?? "experiment";
+  const type: NodeType = rawType === "issue" || rawType === "question" ? "issue" : "experiment";
+  const rawStatus = str(fm.status);
+  const status: NodeStatus =
+    type === "issue" ? (rawStatus === "closed" ? "closed" : "open") : ((rawStatus ?? "draft") as NodeStatus);
+  const closeReason = str(fm.close_reason);
   const meta: NodeMeta = {
     id: asId(fm.id) ?? "0000",
     title: str(fm.title) ?? "",
     parent: asId(fm.parent),
-    status: (str(fm.status) ?? "draft") as NodeStatus,
-    type: (str(fm.type) ?? "experiment") as NodeType,
+    status,
+    type,
     createdAt: str(fm.created_at),
     rationale: str(fm.rationale),
     diffOverrideReason: str(fm.diff_override_reason),
@@ -117,6 +124,10 @@ export function parseNodeMd(raw: string): { meta: NodeMeta; sections: NodeSectio
     predictionHash: str(fm.prediction_hash),
     predictionLate: fm.prediction_late === true,
     skip: parseSkip(fm.skip),
+    closes: fm.closes === true,
+    closedAt: str(fm.closed_at),
+    closedBy: asId(fm.closed_by),
+    closeReason: closeReason === "completed" || closeReason === "not_planned" ? closeReason : null,
   };
   return { meta, sections: parseSections(m[2]) };
 }

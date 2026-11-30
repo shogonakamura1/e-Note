@@ -29,3 +29,6 @@ playwright-report
 
 # e-Note
 .superpowers
+
+# Python
+__pycache__/

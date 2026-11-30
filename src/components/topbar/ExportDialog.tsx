@@ -10,7 +10,7 @@ import { pathFromRoot } from "../../lib/tree";
 import type { ExperimentNode, ProjectSnapshot } from "../../lib/types";
 import { deriveProject } from "../../hooks/useProjectDerived";
 import { flushPendingSaves } from "../../state/pendingSaves";
-import { selectNode } from "../../state/projectActions";
+import { openCard } from "../../state/projectActions";
 import { useProjectStore } from "../../state/projectStore";
 import { notify, reportError } from "../../state/toastStore";
 import { SECTION_LABELS } from "../ui/format";
@@ -47,7 +47,7 @@ export function ExportDialog({ snapshot, targetId, onClose }: ExportDialogProps)
 
   const go = (id: string) => {
     onClose();
-    void selectNode(id);
+    void openCard(id);
   };
   const run = async () => {
     setBusy(true);

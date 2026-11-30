@@ -108,11 +108,9 @@
   --radius-pill: 999px;
 
   /* 重なり：表紙 < ページ < 印字紙 < モーダル */
-  --shadow-page: -14px 0 30px -20px rgb(0 0 0 / 0.6);
   --shadow-slip: 0 1px 0 rgb(29 43 79 / 0.05), 0 8px 16px -10px rgb(28 41 37 / 0.38);
   --shadow-float: 0 18px 44px -14px rgb(12 20 17 / 0.55), 0 2px 6px rgb(12 20 17 / 0.18);
 
-  --z-page: 1;
   --z-popover: 20;
   --z-modal: 30;
   --z-toast: 40;
@@ -126,7 +124,6 @@
   /* レイアウト */
   --topbar-height: 46px;
   --traffic-light-inset: 84px; /* macOS の信号機ボタンを避ける左余白 */
-  --tree-width: 340px;
   --focus-ring: 0 0 0 2px var(--paper), 0 0 0 4px var(--status-planned);
 
   /* ---- UI 担当が足したトークン（既存の名前は変えない） ---- */

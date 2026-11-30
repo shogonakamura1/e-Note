@@ -108,12 +108,32 @@ def unsaved_config_checks(project: Path) -> list[tuple[str, bool]]:
     return [("保存しなかった config.yaml は 1 バイトも変わっていない", untouched)]
 
 
+def issue_disk_checks(project: Path) -> list[tuple[str, bool]]:
+    nodes = project / "nodes"
+    issue = next((p for p in nodes.glob("0005-*/node.md")), None)
+    issue_text = read(issue) if issue else ""
+    exp = read(nodes / "0006-few-shot/node.md")
+    parent = read(nodes / "0002-list-format/node.md")
+    config_same = filecmp.cmp(
+        nodes / "0002-list-format/config.yaml", nodes / "0006-few-shot/config.yaml", shallow=False
+    )
+    return [
+        ("0005 は issue で、内容が ## 問い に書かれている", "type: issue" in issue_text and "例示を足せば" in issue_text),
+        ("0005 に config.yaml・runs/ が無い", issue is not None and not (issue.parent / "config.yaml").exists() and not (issue.parent / "runs").exists()),
+        ("0006 は 0005 の子の実験で closes: true", 'parent: "0005"' in exp and "closes: true" in exp),
+        ("0006 の config.yaml は issue の親 0002 とバイト一致", config_same),
+        ("スキップは 0002 に記録", "実機確認：issue から先に試す" in parent),
+        ("0005 は開き直されて open、closed_by は空", "status: open" in issue_text and "closed_by: null" in issue_text),
+    ]
+
+
 SCENARIOS = [
     Scenario("main", expects_exit=False, min_reports=13, disk_checks=main_disk_checks),
     Scenario("exit-quit", expects_exit=True, min_reports=1, disk_checks=saved_before_exit("終了直前の入力：⌘Q でも消えない")),
     Scenario("exit-close", expects_exit=True, min_reports=1, disk_checks=saved_before_exit("終了直前の入力：赤ボタンでも消えない")),
     Scenario("exit-unsaved", expects_exit=True, min_reports=3, disk_checks=unsaved_config_checks),
     Scenario("dialogs", expects_exit=False, min_reports=2, disk_checks=lambda project: []),
+    Scenario("issue", expects_exit=False, min_reports=4, disk_checks=issue_disk_checks),
 ]
 
 
@@ -151,9 +171,9 @@ def build_script(work: Path, scenario: Scenario) -> Path:
     return path
 
 
-def place_external_run(project: Path) -> None:
+def place_external_run(project: Path, node_dir: str = "0003-temp-low") -> None:
     """外部ツール（Claude Code など）が結果を置いたのと同じことをする。"""
-    run = project / "nodes/0003-temp-low/runs/seed0"
+    run = project / "nodes" / node_dir / "runs/seed0"
     run.mkdir(parents=True)
     (run / "metrics.json").write_text('{"metrics": {"exact_match": 0.6, "avg_tokens": 90}}', encoding="utf-8")
 
@@ -190,6 +210,9 @@ def launch_and_collect(project: Path, config: Path, script: Path) -> tuple[list[
             if item["name"] == "WAIT_EXTERNAL_RUN":
                 time.sleep(0.5)
                 place_external_run(project)
+            elif item["name"] == "WAIT_EXTERNAL_RUN_0006":
+                time.sleep(0.5)
+                place_external_run(project, "0006-few-shot")
             elif item["name"] == "DONE":
                 finished_script = True
                 break

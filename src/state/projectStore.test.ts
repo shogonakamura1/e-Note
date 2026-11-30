@@ -28,20 +28,76 @@ describe("applySnapshot", () => {
     expect(store().snapshot?.nodes[0].meta.title).toBe("b");
   });
 
-  it("selects the requested node, or keeps the current one while it still exists", () => {
+  it("指定したカードを開き、同じプロジェクトの更新ではそのカードを開いたままにする", () => {
     const nodes = [makeNode({ id: "0001" }), makeNode({ id: "0002", parent: "0001" })];
     store().applySnapshot(makeSnapshot(nodes, { revision: 1 }), "0002");
-    expect(store().selectedId).toBe("0002");
+    expect(store().openId).toBe("0002");
+    expect(store().lastOpenedId).toBe("0002");
 
     store().applySnapshot(makeSnapshot(nodes, { revision: 2 }));
-    expect(store().selectedId).toBe("0002");
+    expect(store().openId).toBe("0002");
   });
 
-  it("drops the selection of the previous project when another project is opened", () => {
+  it("開いていたカードのノードが消えたら閉じる", () => {
+    store().applySnapshot(makeSnapshot([makeNode({ id: "0001" }), makeNode({ id: "0002" })], { revision: 1 }), "0002");
+    store().applySnapshot(makeSnapshot([makeNode({ id: "0001" })], { revision: 2 }));
+    expect(store().openId).toBeNull();
+    expect(store().lastOpenedId).toBeNull();
+  });
+
+  it("別のプロジェクトを開いたら前のプロジェクトのカードは開かない", () => {
     store().applySnapshot(makeSnapshot([makeNode({ id: "0001" }), makeNode({ id: "0002" })], { revision: 1 }), "0002");
     store().applySnapshot(makeSnapshot([makeNode({ id: "0001" }), makeNode({ id: "0002" })], { revision: 2, root: "/tmp/other" }));
 
-    expect(store().selectedId).toBe("0001");
+    expect(store().openId).toBeNull();
+  });
+});
+
+describe("カードの開閉", () => {
+  beforeEach(() => {
+    store().clearProject();
+    useProjectStore.setState({ lastRevision: Number.NEGATIVE_INFINITY });
+    // Node 25 の組み込み localStorage が jsdom のものを覆うことがあるので、テストでは素直な実装に差し替える
+    const data = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, v),
+      removeItem: (k: string) => void data.delete(k),
+      clear: () => data.clear(),
+      key: (i: number) => [...data.keys()][i] ?? null,
+      get length() {
+        return data.size;
+      },
+    };
+    Object.defineProperty(window, "localStorage", { value: storage, configurable: true });
+  });
+
+  const nodes = [makeNode({ id: "0001" }), makeNode({ id: "0002", parent: "0001" })];
+
+  it("閉じても「最後に開いたカード」は残る（書き出しの対象）", () => {
+    store().applySnapshot(makeSnapshot(nodes, { revision: 1 }));
+    store().setOpen("0002");
+    store().setOpen(null);
+    expect(store().openId).toBeNull();
+    expect(store().lastOpenedId).toBe("0002");
+  });
+
+  it("最後に開いていたカードをプロジェクトごとに覚え、次に開いたときはそのカードを開いて始める", () => {
+    store().applySnapshot(makeSnapshot(nodes, { revision: 1, root: "/tmp/a" }));
+    store().setOpen("0002");
+    store().clearProject();
+    store().applySnapshot(makeSnapshot(nodes, { revision: 2, root: "/tmp/a" }));
+    expect(store().openId).toBe("0002");
+  });
+
+  it("閉じた状態で終えたプロジェクトは、閉じたまま始める", () => {
+    store().applySnapshot(makeSnapshot(nodes, { revision: 1, root: "/tmp/b" }));
+    store().setOpen("0002");
+    store().setOpen(null);
+    store().clearProject();
+    store().applySnapshot(makeSnapshot(nodes, { revision: 2, root: "/tmp/b" }));
+    expect(store().openId).toBeNull();
+    expect(store().lastOpenedId).toBe("0002");
   });
 });
 
@@ -82,6 +138,47 @@ describe("applySnapshot: 閉じたあとと古い応答", () => {
     store().applySnapshot(makeSnapshot(nodes, { revision: 59 }), "0002");
 
     expect(store().snapshot?.revision).toBe(60);
-    expect(store().selectedId).toBe("0002");
+    expect(store().openId).toBe("0002");
+  });
+});
+
+describe("開いているノードが一時的に読めなくなったとき", () => {
+  beforeEach(() => {
+    store().clearProject();
+    useProjectStore.setState({ lastRevision: Number.NEGATIVE_INFINITY, missingOpenId: null });
+    const data = new Map<string, string>();
+    Object.defineProperty(window, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (k: string) => data.get(k) ?? null,
+        setItem: (k: string, v: string) => void data.set(k, v),
+        removeItem: (k: string) => void data.delete(k),
+      },
+    });
+  });
+
+  const both = [makeNode({ id: "0001" }), makeNode({ id: "0002", parent: "0001" })];
+  const without = [makeNode({ id: "0001" })];
+
+  it("消えている間は閉じ、覚えている「開いていたカード」は上書きしない", () => {
+    store().applySnapshot(makeSnapshot(both, { revision: 1, root: "/tmp/r" }), "0002");
+    store().applySnapshot(makeSnapshot(without, { revision: 2, root: "/tmp/r" }));
+    expect(store().openId).toBeNull();
+    expect(window.localStorage.getItem("enote:opened:/tmp/r")).toBe("0002");
+  });
+
+  it("ほかのカードを開いていなければ、戻ってきたときにカードを開き直す", () => {
+    store().applySnapshot(makeSnapshot(both, { revision: 1 }), "0002");
+    store().applySnapshot(makeSnapshot(without, { revision: 2 }));
+    store().applySnapshot(makeSnapshot(both, { revision: 3 }));
+    expect(store().openId).toBe("0002");
+  });
+
+  it("消えている間に別のカードを開いたら、戻ってきても開き直さない", () => {
+    store().applySnapshot(makeSnapshot(both, { revision: 1 }), "0002");
+    store().applySnapshot(makeSnapshot(without, { revision: 2 }));
+    store().setOpen("0001");
+    store().applySnapshot(makeSnapshot(both, { revision: 3 }));
+    expect(store().openId).toBe("0001");
   });
 });

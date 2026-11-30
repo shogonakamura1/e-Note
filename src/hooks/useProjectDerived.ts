@@ -4,31 +4,35 @@
  */
 import { diffConfigs, type ConfigDiffResult } from "../lib/configDiff";
 import { listDebtNodes } from "../lib/debt";
-import { buildTree, type TreeModel } from "../lib/tree";
+import { buildTree, nearestExperimentAncestor, type TreeModel } from "../lib/tree";
 import type { ExperimentNode, ProjectSnapshot } from "../lib/types";
 import { useProjectStore } from "../state/projectStore";
 
 export interface ProjectDerived {
   tree: TreeModel;
   byId: ReadonlyMap<string, ExperimentNode>;
-  /** 親（表示上の親）との config diff。ルート・疑問ノード・親が疑問ノードのときは null。 */
+  /** 条件の diff の比較相手（いちばん近い祖先の実験）の id。issue・祖先に実験が無いときは null。 */
+  diffBase: ReadonlyMap<string, string | null>;
+  /** 比較相手との config diff。issue・比較相手が無いときは null。 */
   diffs: ReadonlyMap<string, ConfigDiffResult | null>;
   debtNodes: readonly ExperimentNode[];
 }
 
 const cache = new WeakMap<ProjectSnapshot, ProjectDerived>();
 
+/** 比べる相手：いちばん近い祖先の実験（issue を飛ばす）。issue 自身・祖先に実験が無いときは null。 */
+function baseFor(node: ExperimentNode, tree: TreeModel): string | null {
+  return node.meta.type === "experiment" ? nearestExperimentAncestor(tree, node.id) : null;
+}
+
 function diffFor(
   node: ExperimentNode,
-  tree: TreeModel,
+  baseId: string | null,
   byId: ReadonlyMap<string, ExperimentNode>,
   snapshot: ProjectSnapshot,
 ): ConfigDiffResult | null {
-  if (node.meta.type !== "experiment") return null;
-  const parentId = tree.byId.get(node.id)?.parentId ?? null;
-  const parent = parentId === null ? undefined : byId.get(parentId);
-  if (!parent || parent.meta.type !== "experiment") return null;
-  return diffConfigs(parent.config, node.config, snapshot.template);
+  const base = baseId === null ? undefined : byId.get(baseId);
+  return base ? diffConfigs(base.config, node.config, snapshot.template) : null;
 }
 
 export function deriveProject(snapshot: ProjectSnapshot): ProjectDerived {
@@ -36,8 +40,9 @@ export function deriveProject(snapshot: ProjectSnapshot): ProjectDerived {
   if (hit) return hit;
   const tree = buildTree(snapshot.nodes);
   const byId = new Map(snapshot.nodes.map((n) => [n.id, n]));
-  const diffs = new Map(snapshot.nodes.map((n) => [n.id, diffFor(n, tree, byId, snapshot)]));
-  const derived: ProjectDerived = { tree, byId, diffs, debtNodes: listDebtNodes(snapshot.nodes) };
+  const diffBase = new Map(snapshot.nodes.map((n) => [n.id, baseFor(n, tree)]));
+  const diffs = new Map(snapshot.nodes.map((n) => [n.id, diffFor(n, diffBase.get(n.id) ?? null, byId, snapshot)]));
+  const derived: ProjectDerived = { tree, byId, diffBase, diffs, debtNodes: listDebtNodes(snapshot.nodes) };
   cache.set(snapshot, derived);
   return derived;
 }
@@ -45,11 +50,4 @@ export function deriveProject(snapshot: ProjectSnapshot): ProjectDerived {
 export function useProjectDerived(): ProjectDerived | null {
   const snapshot = useProjectStore((s) => s.snapshot);
   return snapshot ? deriveProject(snapshot) : null;
-}
-
-export function useSelectedNode(): ExperimentNode | null {
-  const snapshot = useProjectStore((s) => s.snapshot);
-  const selectedId = useProjectStore((s) => s.selectedId);
-  if (!snapshot || selectedId === null) return null;
-  return deriveProject(snapshot).byId.get(selectedId) ?? null;
 }

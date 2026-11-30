@@ -20,6 +20,12 @@ export interface MockControls {
   exports(): Array<{ name: string; content: string }>;
   /** 赤ボタン・⌘W・⌘Q を模す。登録された終了ハンドラを呼び、終了してよいか（true）を返す。 */
   requestExit(): Promise<boolean>;
+  /** 外部ツールが node.md を壊した（frontmatter が読めない）：ノードがスナップショットから消える。 */
+  breakNode(nodeId: string): Promise<void>;
+  /** 壊れた node.md が直った：ノードが戻る。 */
+  repairNode(nodeId: string): Promise<void>;
+  /** 外部で frontmatter の parent を書き換えた。 */
+  setParent(nodeId: string, parent: string | null): Promise<void>;
   /** on のあいだ、保存などの書き込みをすべて失敗させる。 */
   failWrites(on: boolean): void;
   /** いま「ファイル」に保存されているセクションの中身（E2E で保存の有無を確かめる）。 */
@@ -59,7 +65,34 @@ export function installMockControls(store: MockStore, deps: ControlDeps): void {
   const updateNode = (nodeId: string, f: (node: MockNode) => MockNode) =>
     external((p) => ({ ...p, nodes: replaceNode(p.nodes, f(findNode(p.nodes, nodeId))) }));
 
+  const broken = new Map<string, MockNode>();
+
   window.__enoteMock = {
+    breakNode(nodeId) {
+      return external((p) => {
+        const node = findNode(p.nodes, nodeId);
+        broken.set(nodeId, node);
+        const issue: ProjectIssue = {
+          severity: "error",
+          nodeId: null,
+          path: `nodes/${node.dirName}/node.md`,
+          message: "frontmatter が読めないので読み込んでいません。",
+        };
+        return { ...p, nodes: p.nodes.filter((n) => n.meta.id !== nodeId), issues: [...p.issues, issue] };
+      });
+    },
+    repairNode(nodeId) {
+      return external((p) => {
+        const node = broken.get(nodeId);
+        if (!node) return p;
+        broken.delete(nodeId);
+        const path = `nodes/${node.dirName}/node.md`;
+        return { ...p, nodes: [...p.nodes, node], issues: p.issues.filter((i) => i.path !== path) };
+      });
+    },
+    setParent(nodeId, parent) {
+      return updateNode(nodeId, (n) => ({ ...n, meta: { ...n.meta, parent } }));
+    },
     addRun(nodeId, runName, metrics) {
       return updateNode(nodeId, (n) => {
         const name = runName ?? `seed${n.runs.length}`;

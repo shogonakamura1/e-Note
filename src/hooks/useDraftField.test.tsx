@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { collectUnsaved, flushPendingSaves } from "../state/pendingSaves";
+import { useOrphanDraftStore } from "../state/orphanDrafts";
 import { useToastStore } from "../state/toastStore";
 import { AUTOSAVE_DELAY_MS, useDraftField } from "./useDraftField";
 
@@ -13,13 +14,14 @@ interface HarnessProps {
   autosave?: boolean;
   disabled?: boolean;
   label?: string;
+  stash?: boolean;
 }
 
 let setRemoteFromOutside: (value: string) => void = () => {};
 
 let lastField: ReturnType<typeof useDraftField> | null = null;
 
-function Harness({ initial, save, echo = true, autosave = true, disabled = false, label = "考察" }: HarnessProps) {
+function Harness({ initial, save, echo = true, autosave = true, disabled = false, label = "考察", stash = false }: HarnessProps) {
   const [remote, setRemote] = useState(initial);
   setRemoteFromOutside = setRemote;
   const field = useDraftField({
@@ -27,6 +29,7 @@ function Harness({ initial, save, echo = true, autosave = true, disabled = false
     label,
     autosave,
     disabled,
+    stashAs: stash ? { root: "/r", nodeId: "0003", field: "field-gap" } : undefined,
     save: async (value) => {
       await save(value);
       if (echo) setRemote(value.trim());
@@ -240,6 +243,37 @@ describe("useDraftField", () => {
     });
     expect(ok).toBe(true);
     expect(save).toHaveBeenLastCalledWith("あい");
+  });
+
+  it("消えたノードの欄がアンマウントされ、最後の保存に失敗したら、下書きを捨てずに退避する", async () => {
+    useOrphanDraftStore.setState({ drafts: [] });
+    const save = vi.fn().mockRejectedValue({ code: "not_found", message: "ノード 0003 が見つかりません。" });
+    const { unmount } = render(<Harness initial="" save={save} stash label="予測とのズレ" />);
+    fireEvent.change(box(), { target: { value: "800ms 前の書きかけ" } });
+    await act(async () => {
+      unmount();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const drafts = useOrphanDraftStore.getState().drafts;
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]).toMatchObject({ root: "/r", nodeId: "0003", field: "field-gap", label: "予測とのズレ", text: "800ms 前の書きかけ" });
+  });
+
+  it("保存できてからアンマウントされたら退避しない", async () => {
+    useOrphanDraftStore.setState({ drafts: [] });
+    const save = vi.fn().mockResolvedValue(undefined);
+    const { unmount } = render(<Harness initial="" save={save} stash />);
+    fireEvent.change(box(), { target: { value: "保存される" } });
+    await act(async () => {
+      unmount();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(save).toHaveBeenCalledWith("保存される");
+    expect(useOrphanDraftStore.getState().drafts).toHaveLength(0);
   });
 });
 

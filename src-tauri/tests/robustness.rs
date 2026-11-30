@@ -104,6 +104,8 @@ fn reconcile_refuses_skip_block_split_by_comment() {
             reason: "新しい理由".into(),
             trigger_type: "next_child".into(),
         }),
+        body: String::new(),
+        closes: false,
     };
     let err = ops::create_node(&root, &input, NOW).unwrap_err();
     assert_eq!(err.code, ErrorCode::Parse);

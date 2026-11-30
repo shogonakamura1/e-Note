@@ -95,11 +95,50 @@ export async function forgetRecent(path: string): Promise<void> {
   }
 }
 
-/** ノードを切り替える前に、保留中の保存を待つ。保存できない欄が残れば移らない（false）。 */
-export async function selectNode(id: string): Promise<boolean> {
-  if (store().selectedId === id) return true;
+/** 閉じたカードにフォーカスを戻す（描き直し・測り直しを待ってから。数フレームまで試す）。 */
+export function focusCard(id: string, attempts = 20): void {
+  window.requestAnimationFrame(() => {
+    const el = document.querySelector<HTMLElement>(`[data-card-id="${CSS.escape(id)}"]`);
+    // React Flow は大きさが変わったノードを測り直すあいだ visibility: hidden にする。そのあいだは focus が効かない
+    el?.focus({ preventScroll: true });
+    if (document.activeElement !== el && attempts > 0) focusCard(id, attempts - 1);
+  });
+}
+
+/**
+ * カードを開く（開くのは 1 枚ずつ）。いま開いているカードの保留中の保存を待ち、
+ * 保存できない欄が残っていれば開かない（false）。docs/architecture.md 6.4・6.7。
+ */
+export async function openCard(id: string, options: { focus?: boolean } = {}): Promise<boolean> {
+  if (store().openId === id) return true;
+  const root = store().snapshot?.root ?? null;
   if (!(await flushPendingSaves())) return false;
-  store().setSelected(id);
+  // 待っているあいだにプロジェクトが変わった・ノードが消えたら開かない
+  const now = store().snapshot;
+  if (now === null || now.root !== root || !now.nodes.some((n) => n.id === id)) return false;
+  store().setOpen(id);
+  if (options.focus ?? true) focusOpenCard(id);
+  return true;
+}
+
+/** 開いたカードの見出し（region）へフォーカスを移す。body に落とさない。 */
+export function focusOpenCard(id: string, attempts = 20): void {
+  window.requestAnimationFrame(() => {
+    const el = document.querySelector<HTMLElement>(`.open-card[data-open-id="${CSS.escape(id)}"]`);
+    el?.focus({ preventScroll: true });
+    if (document.activeElement !== el && attempts > 0) focusOpenCard(id, attempts - 1);
+  });
+}
+
+/** 開いているカードを閉じる。保存できない欄が残っていれば閉じない（false）。閉じたらそのカードへフォーカスを戻す。 */
+export async function closeCard(): Promise<boolean> {
+  const id = store().openId;
+  if (id === null) return true;
+  if (!(await flushPendingSaves())) return false;
+  // 待っているあいだに別のカードが開かれていたら、そちらは閉じない
+  if (store().openId !== id) return true;
+  store().setOpen(null);
+  focusCard(id);
   return true;
 }
 

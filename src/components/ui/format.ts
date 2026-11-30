@@ -8,7 +8,16 @@ export const STATUS_LABELS: Record<NodeStatus, string> = {
   done: "結果あり",
   reviewed: "考察済み",
   skipped: "考察スキップ",
+  open: "未解決",
+  closed: "閉じた",
 };
+
+/** issue の状態の言い方（未解決／0007 で解決／解決／見送り）。 */
+export function issueStateText(state: "open" | "completed" | "not_planned", closedBy: string | null): string {
+  if (state === "open") return "未解決";
+  if (state === "not_planned") return "見送り";
+  return closedBy ? `${closedBy} で解決` : "解決";
+}
 
 /** 再通知の条件の文言は書き出しと同じものを使う（src/lib/debt.ts）。 */
 export { SKIP_TRIGGER_LABELS as TRIGGER_LABELS } from "../../lib/debt";
