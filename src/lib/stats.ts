@@ -85,3 +85,50 @@ function roundSignificant(value: number, digits: number): number {
   const result = Number(`${rounded}e${Number(exponent) - (digits - 1)}`);
   return value < 0 ? -result : result;
 }
+
+/** これより少ない run では、ばらつき（std）の見積もり自体がぶれる。表示の目安。 */
+export const MIN_RUNS_FOR_VARIANCE = 3;
+
+/** 値が 1 つでも届いた run の数（未着・壊れた run を除く）。 */
+export function measuredRunCount(table: RunsTable): number {
+  return table.rows.filter(
+    (row) => !row.pending && row.error === null && Object.values(row.values).some((v) => v !== null),
+  ).length;
+}
+
+export interface MetricComparison {
+  name: string;
+  /** 平均の差（このノード − 比較相手）。 */
+  delta: number;
+  /** 比べるばらつき：両者の std の大きい方。どちらにも std が無ければ null。 */
+  noise: number | null;
+  /** 差の大きさがばらつき以下（差があるとは言えない）。noise が null なら false。 */
+  withinNoise: boolean;
+}
+
+/** 浮動小数の誤差（0.1 + 0.2 と 0.3 の差など）を差として出さないための相対許容。 */
+const RELATIVE_EPSILON = 1e-9;
+
+/**
+ * 比較相手（いちばん近い祖先の実験）との平均の差。両方に平均がある指標だけを、このノードの指標の順に返す。
+ * 判定は目安：差の大きさが「両者の std の大きい方」以下なら、seed のばらつきに埋もれているとみなす。
+ */
+export function compareToBase(current: RunsTable, base: RunsTable): MetricComparison[] {
+  const baseByName = new Map(base.summaries.map((s) => [s.name, s]));
+  return current.summaries.flatMap((summary) => {
+    const other = baseByName.get(summary.name);
+    if (summary.mean === null || other === undefined || other.mean === null) return [];
+    const raw = summary.mean - other.mean;
+    const scale = Math.max(Math.abs(summary.mean), Math.abs(other.mean));
+    const delta = Math.abs(raw) <= scale * RELATIVE_EPSILON ? 0 : raw;
+    const stds = [summary.std, other.std].filter((s): s is number => s !== null);
+    const noise = stds.length === 0 ? null : Math.max(...stds);
+    return [{ name: summary.name, delta, noise, withinNoise: noise !== null && Math.abs(delta) <= noise }];
+  });
+}
+
+/** 差の表示用。正なら「+」、0 は「±0」。 */
+export function formatSignedMetric(value: number): string {
+  if (value === 0) return "±0";
+  return value > 0 ? `+${formatMetric(value)}` : formatMetric(value);
+}
