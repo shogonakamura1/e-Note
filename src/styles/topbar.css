@@ -73,7 +73,7 @@
 
 .topbar__quiet {
   padding: 0 var(--space-2);
-  color: #6f857a;
+  color: var(--cover-ink-quiet);
   font-size: var(--text-xs);
   white-space: nowrap;
 }
@@ -120,7 +120,7 @@
 }
 
 .debt-button.is-clear {
-  color: #6f857a;
+  color: var(--cover-ink-quiet);
 }
 
 .debt-button.is-clear .debt-button__count {
@@ -158,7 +158,7 @@
 }
 
 .todo-button.is-clear {
-  color: #6f857a;
+  color: var(--cover-ink-quiet);
 }
 
 .todo-button.is-pending {

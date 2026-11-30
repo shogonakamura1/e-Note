@@ -48,7 +48,7 @@
 }
 
 .canvas .react-flow__attribution a {
-  color: #5f766b;
+  color: var(--cover-ink-quiet);
 }
 
 .canvas-card__handle {
@@ -81,7 +81,7 @@
 }
 
 .branch-edge__label.is-zero {
-  fill: #5f766b;
+  fill: var(--cover-ink-quiet);
 }
 
 .branch-edge__label.is-caution {
@@ -102,12 +102,11 @@
   padding: 10px 14px 12px;
   border: 1px solid rgb(0 0 0 / 0.35);
   border-radius: var(--radius-slip);
+  /*
+   * 閉じたカードは無地の紙（2026-11-30 に方眼をやめた）。文字が小さく詰まっていて、
+   * 線は文字を横切り、点は語のあいだで句読点に見えたため。方眼は開いたページで見せる
+   */
   background-color: var(--paper);
-  background-image:
-    linear-gradient(to right, rgb(225 234 228 / 0.7) 1px, transparent 1px),
-    linear-gradient(to bottom, rgb(225 234 228 / 0.7) 1px, transparent 1px);
-  background-size: 12px 12px;
-  background-position: -1px -1px;
   color: var(--ink);
   font: inherit;
   text-align: left;
@@ -246,7 +245,8 @@
 .closed-card__question {
   display: -webkit-box;
   overflow: hidden;
-  color: var(--ink-muted);
+  /* ペン字は線が細いので、小さいカードでは薄い色にしない */
+  color: var(--ink);
   font-family: var(--font-pen);
   font-size: 13px;
   font-weight: var(--pen-weight);
@@ -286,7 +286,12 @@
   font-size: var(--text-xs);
 }
 
-/* 印。予測ロック・予測なし・負債はブレーキの朱、考察まだは注意の黄 */
+/*
+ * 印。予測なし・後付け・ロック後に変更・負債はブレーキの朱、考察まだは注意の黄。
+ * 予測ロックの小さな日付印は、ふつうに進んでいる印なのでインクの色（2026-11-30 に朱から変更）。
+ * 実験が増えるとロック済みのカードが大半になり、朱が並ぶと「止まって見るべき印」が埋もれるため。
+ * 朱の日付印は、開いたページの大きな印（主役）に残す
+ */
 .mini-stamp,
 .card-mark {
   display: inline-block;
@@ -299,12 +304,11 @@
 }
 
 .mini-stamp {
-  border: 1.5px solid var(--shu);
+  border: 1.5px solid var(--ink-faint);
   border-radius: 999px;
-  color: var(--shu);
+  color: var(--ink-muted);
   font-family: var(--font-type);
   letter-spacing: 0.02em;
-  opacity: 0.85;
   transform: rotate(-5deg);
 }
 

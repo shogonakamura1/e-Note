@@ -24,8 +24,26 @@
 .node-page {
   --row-gap: 20px;
   position: relative;
+  /* 下の ::after（方眼を淡くする紙）を、ページの文字より後ろ・方眼より前に置くため */
+  isolation: isolate;
   max-width: 960px;
   padding: 36px var(--page-gutter) 160px 40px;
+}
+
+/*
+ * 本文の列では方眼を淡くする（2026-11-30）。方眼の線が文字を横切って読みにくかったため。
+ * 欄の名前の列（ノートの余白）には方眼をそのまま見せ、ノートの雰囲気は残す
+ */
+.node-page::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  bottom: 0;
+  left: calc(40px + var(--label-column) + 14px);
+  right: 0;
+  background: var(--paper-veil);
+  pointer-events: none;
 }
 
 /* 余白線：欄の名前と本文の境目に、ノートの縦罫を 1 本 */
@@ -318,7 +336,6 @@
 
 .pen-input::placeholder {
   color: var(--ink-faint);
-  opacity: 0.85;
 }
 
 /* 書くところを示す点線の罫（空のときだけ） */
