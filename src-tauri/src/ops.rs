@@ -9,8 +9,8 @@ use crate::fsutil::{
     write_if_unchanged,
 };
 use crate::model::{
-    ExperimentNode, NodeMetaPatch, NodeStatus, NodeType, PredictionState, ProjectSnapshot,
-    SectionKey,
+    ExperimentNode, IssueCloseReason, NodeMetaPatch, NodeStatus, NodeType, PredictionState,
+    ProjectSnapshot, SectionKey,
 };
 use crate::reconcile::load_project;
 use crate::scan::{CONFIG_YAML, EXPERIMENTS_FILE, NODE_MD, NODES_DIR, SUMMARY_MD, is_image_name};
@@ -141,6 +141,12 @@ pub fn save_section(
         .ok_or_else(|| AppError::invalid(format!("「{section}」という欄はありません。")))?;
     let snapshot = load_project(root, now)?;
     let node = find_node(&snapshot, node_id)?;
+    if node.meta.is_issue() && key != SectionKey::Question {
+        return Err(AppError::invalid(format!(
+            "issue ノードには「{}」はありません。内容は「問い」に書いてください。",
+            key.label()
+        )));
+    }
     if key == SectionKey::Prediction
         && matches!(
             node.prediction_state,
@@ -187,7 +193,20 @@ pub fn update_node_meta(
 ) -> AppResult<ProjectSnapshot> {
     let snapshot = load_project(root, now)?;
     let node = find_node(&snapshot, node_id)?;
-    let mut updates: Vec<(&str, FmValue)> = Vec::new();
+    let mut updates = common_updates(patch)?;
+    updates.extend(match node.meta.node_type {
+        NodeType::Experiment => experiment_updates(&snapshot, node, patch)?,
+        NodeType::Issue => issue_updates(node, patch, now)?,
+    });
+    if !updates.is_empty() {
+        rewrite_node_md(root, node, |text| set_keys_or_err(text, &updates))?;
+    }
+    load_project(root, now)
+}
+
+/// 種別によらない項目：title / rationale。
+fn common_updates(patch: &NodeMetaPatch) -> AppResult<Vec<(&'static str, FmValue)>> {
+    let mut updates = Vec::new();
     if let Some(title) = &patch.title {
         updates.push((
             "title",
@@ -200,6 +219,21 @@ pub fn update_node_meta(
             frontmatter::string_value(optional_text(r).as_deref()),
         ));
     }
+    Ok(updates)
+}
+
+/// experiment だけの項目：diffOverrideReason / status / closes。issueState は受け付けない。
+fn experiment_updates(
+    snapshot: &ProjectSnapshot,
+    node: &ExperimentNode,
+    patch: &NodeMetaPatch,
+) -> AppResult<Vec<(&'static str, FmValue)>> {
+    if patch.issue_state.is_some() {
+        return Err(AppError::invalid(
+            "開く・閉じるは issue ノードだけの操作です。",
+        ));
+    }
+    let mut updates = Vec::new();
     if let Some(r) = &patch.diff_override_reason {
         let v = optional_text(r);
         updates.push((
@@ -211,22 +245,67 @@ pub fn update_node_meta(
         let status = validate_manual_status(node, s)?;
         updates.push(("status", frontmatter::plain_value(status.as_str())));
     }
-    let new_config = match &patch.node_type {
-        Some(t) => {
-            let (node_type, config) = validate_type_change(root, &snapshot, node, t)?;
-            updates.push(("type", frontmatter::plain_value(node_type.as_str())));
-            config
+    if let Some(closes) = patch.closes {
+        let parent_is_issue = node
+            .meta
+            .parent
+            .as_deref()
+            .and_then(|p| snapshot.node(p))
+            .is_some_and(|p| p.meta.is_issue());
+        if closes && !parent_is_issue {
+            return Err(AppError::invalid(
+                "issue から作った実験だけが、考察済みになったときに issue を閉じられます。",
+            ));
         }
-        None => None,
+        updates.push((
+            "closes",
+            frontmatter::plain_value(frontmatter::bool_str(closes)),
+        ));
+    }
+    Ok(updates)
+}
+
+/// issue だけの項目：issueState。実験の項目は受け付けない。
+fn issue_updates(
+    node: &ExperimentNode,
+    patch: &NodeMetaPatch,
+    now: &str,
+) -> AppResult<Vec<(&'static str, FmValue)>> {
+    if patch.diff_override_reason.is_some() || patch.status.is_some() || patch.closes.is_some() {
+        return Err(AppError::invalid(format!(
+            "{} は issue ノードです。対照チェックの理由・ステータス・Closes は実験ノードだけの項目です。",
+            node.id
+        )));
+    }
+    let Some(state) = &patch.issue_state else {
+        return Ok(Vec::new());
     };
-    // node.md を先に書く（frontmatter が想定外の書式で書けないときに config.yaml だけ残さない）。
-    if !updates.is_empty() {
-        rewrite_node_md(root, node, |text| set_keys_or_err(text, &updates))?;
+    match (state.status.as_str(), state.reason.as_deref()) {
+        ("open", _) => Ok(frontmatter::issue_state_updates(
+            NodeStatus::Open,
+            None,
+            None,
+            None,
+        )),
+        ("closed", Some(r)) => {
+            let reason = IssueCloseReason::parse(r).ok_or_else(|| {
+                AppError::invalid(
+                    "閉じる理由は completed（解決した）か not_planned（やらない）です。",
+                )
+            })?;
+            // 手で閉じたときは closed_by を空にする（自動で閉じた実験の id は入れない）。
+            Ok(frontmatter::issue_state_updates(
+                NodeStatus::Closed,
+                Some(now),
+                None,
+                Some(reason),
+            ))
+        }
+        ("closed", None) => Err(AppError::invalid("閉じる理由を選んでください。")),
+        (other, _) => Err(AppError::invalid(format!(
+            "issue の状態「{other}」はありません（open / closed）。"
+        ))),
     }
-    if let Some(bytes) = new_config {
-        atomic_write_in(root, &node_dir_path(root, node).join(CONFIG_YAML), &bytes)?;
-    }
-    load_project(root, now)
 }
 
 fn validate_manual_status(node: &ExperimentNode, s: &str) -> AppResult<NodeStatus> {
@@ -243,44 +322,6 @@ fn validate_manual_status(node: &ExperimentNode, s: &str) -> AppResult<NodeStatu
     Ok(status)
 }
 
-/// 種別の変更を検証する。question → experiment で config.yaml が無ければ、書くべき内容も返す。
-fn validate_type_change(
-    root: &Path,
-    snapshot: &ProjectSnapshot,
-    node: &ExperimentNode,
-    t: &str,
-) -> AppResult<(NodeType, Option<Vec<u8>>)> {
-    let node_type = NodeType::parse(t)
-        .ok_or_else(|| AppError::invalid(format!("種別「{t}」はありません。")))?;
-    if node_type == node.meta.node_type {
-        return Ok((node_type, None));
-    }
-    if node.has_results {
-        return Err(AppError::invalid(
-            "結果が入ったノードの種別は変えられません。",
-        ));
-    }
-    match node_type {
-        NodeType::Question => {
-            let has_children = snapshot
-                .nodes
-                .iter()
-                .any(|n| n.meta.parent.as_deref() == Some(node.id.as_str()));
-            if has_children {
-                return Err(AppError::invalid(
-                    "子ノードがあるノードは疑問ノードにできません（疑問ノードは葉に置きます）。",
-                ));
-            }
-            Ok((node_type, None))
-        }
-        NodeType::Experiment if node.config_raw.is_none() && node.config_error.is_none() => {
-            let parent = node.meta.parent.as_deref().and_then(|p| snapshot.node(p));
-            Ok((node_type, Some(inherited_config(root, parent)?)))
-        }
-        NodeType::Experiment => Ok((node_type, None)),
-    }
-}
-
 // ---------------------------------------------------------------------------
 // config / summary / EXPERIMENTS.md
 
@@ -292,9 +333,9 @@ pub fn save_config(
 ) -> AppResult<ProjectSnapshot> {
     let snapshot = load_project(root, now)?;
     let node = find_node(&snapshot, node_id)?;
-    if node.meta.node_type == NodeType::Question {
+    if node.meta.is_issue() {
         return Err(AppError::invalid(
-            "疑問ノードには条件（config.yaml）がありません。先に「実験にする」を選んでください。",
+            "issue ノードには条件（config.yaml）がありません。issue から実験を作って、その実験で設定してください。",
         ));
     }
     match serde_norway::from_str::<Yaml>(content) {
@@ -326,6 +367,11 @@ pub fn save_summary(
 ) -> AppResult<ProjectSnapshot> {
     let snapshot = load_project(root, now)?;
     let node = find_node(&snapshot, node_id)?;
+    if node.meta.is_issue() {
+        return Err(AppError::invalid(
+            "issue ノードには結果のサマリはありません。issue から作った実験に書いてください。",
+        ));
+    }
     atomic_write_in(
         root,
         &node_dir_path(root, node).join(SUMMARY_MD),

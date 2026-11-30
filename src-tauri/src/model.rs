@@ -12,6 +12,10 @@ pub enum NodeStatus {
     Done,
     Reviewed,
     Skipped,
+    /// issue のみ。
+    Open,
+    /// issue のみ。
+    Closed,
 }
 
 impl NodeStatus {
@@ -23,6 +27,8 @@ impl NodeStatus {
             "done" => Some(Self::Done),
             "reviewed" => Some(Self::Reviewed),
             "skipped" => Some(Self::Skipped),
+            "open" => Some(Self::Open),
+            "closed" => Some(Self::Closed),
             _ => None,
         }
     }
@@ -35,6 +41,8 @@ impl NodeStatus {
             Self::Done => "done",
             Self::Reviewed => "reviewed",
             Self::Skipped => "skipped",
+            Self::Open => "open",
+            Self::Closed => "closed",
         }
     }
 
@@ -48,14 +56,15 @@ impl NodeStatus {
 #[serde(rename_all = "snake_case")]
 pub enum NodeType {
     Experiment,
-    Question,
+    /// 次にやりたいこと・疑問。そこから実験を生やす。ファイル上の旧名 `question` もこれとして読む。
+    Issue,
 }
 
 impl NodeType {
     pub fn parse(s: &str) -> Option<Self> {
         match s {
             "experiment" => Some(Self::Experiment),
-            "question" => Some(Self::Question),
+            "issue" | "question" => Some(Self::Issue),
             _ => None,
         }
     }
@@ -63,7 +72,34 @@ impl NodeType {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Experiment => "experiment",
-            Self::Question => "question",
+            Self::Issue => "issue",
+        }
+    }
+}
+
+/// issue を閉じた理由。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IssueCloseReason {
+    /// 解決した
+    Completed,
+    /// やらないと決めた
+    NotPlanned,
+}
+
+impl IssueCloseReason {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "completed" => Some(Self::Completed),
+            "not_planned" => Some(Self::NotPlanned),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Completed => "completed",
+            Self::NotPlanned => "not_planned",
         }
     }
 }
@@ -146,9 +182,21 @@ pub struct NodeMeta {
     pub prediction_hash: Option<String>,
     pub prediction_late: bool,
     pub skip: Option<SkipInfo>,
+    /// experiment のみ。親の issue を、考察済みになったときに閉じる。
+    pub closes: bool,
+    /// issue のみ。
+    pub closed_at: Option<String>,
+    /// issue のみ。自動で閉じたときの実験の id。
+    pub closed_by: Option<String>,
+    /// issue のみ。
+    pub close_reason: Option<IssueCloseReason>,
 }
 
 impl NodeMeta {
+    pub fn is_issue(&self) -> bool {
+        self.node_type == NodeType::Issue
+    }
+
     pub fn active_skip(&self) -> Option<&SkipInfo> {
         self.skip.as_ref().filter(|s| s.is_active())
     }
@@ -378,7 +426,13 @@ pub struct CreateNodeInput {
     pub slug: String,
     pub node_type: String,
     pub rationale: String,
+    /// issue のみ（`## 問い` に書く）。
+    #[serde(default)]
+    pub body: String,
     pub parent_skip: Option<ParentSkipInput>,
+    /// experiment で親が issue のときだけ意味を持つ。
+    #[serde(default)]
+    pub closes: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -395,5 +449,16 @@ pub struct NodeMetaPatch {
     pub rationale: Option<String>,
     pub diff_override_reason: Option<String>,
     pub status: Option<String>,
-    pub node_type: Option<String>,
+    pub closes: Option<bool>,
+    pub issue_state: Option<IssueStatePatch>,
+}
+
+/// issue を閉じる（`{ status: "closed", reason }`）か開き直す（`{ status: "open" }`）。
+/// 値は文字列で受け、ops 側で検証する。
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IssueStatePatch {
+    pub status: String,
+    #[serde(default)]
+    pub reason: Option<String>,
 }

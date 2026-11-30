@@ -1,8 +1,10 @@
-/** ページの見出し：id、タイトル（その場で編集）、種別、ステータス、Finder で表示。 */
+/** 実験のページの見出し：id、タイトル（その場で編集）、種別、ステータス、issue を書く、Finder で表示、閉じる。 */
 import type { ExperimentNode, NodeMetaPatch } from "../../lib/types";
-import { revealInFinder, runSave } from "../../state/projectActions";
+import { startWriteIssue, useCreateFlowStore } from "../../state/createFlowStore";
+import { closeCard, revealInFinder, runSave } from "../../state/projectActions";
 import { formatDate } from "../ui/format";
 import { StatusTrack } from "./StatusTrack";
+import { OrphanNotes } from "./OrphanNotes";
 import { TitleInput } from "./TitleInput";
 
 export interface NodeHeaderProps {
@@ -11,38 +13,40 @@ export interface NodeHeaderProps {
 }
 
 export function NodeHeader({ node, saveMeta }: NodeHeaderProps) {
-  const isQuestion = node.meta.type === "question";
+  const preparing = useCreateFlowStore((s) => s.preparing);
   return (
-    <header className={`node-header ${isQuestion ? "node-header--question" : ""}`}>
+    <header className="node-header">
       <div className="node-header__line">
         <span className="node-header__id">{node.id}</span>
-        <span className="node-header__kind">{isQuestion ? "未解決の疑問" : "実験"}</span>
+        <span className="node-header__kind">実験</span>
         <span className="node-header__dir" title={`nodes/${node.dirName}`}>
           {node.dirName}
         </span>
         <span className="node-header__date">{formatDate(node.meta.createdAt)} 作成</span>
         <span className="node-header__spacer" />
-        {isQuestion ? (
-          <button
-            type="button"
-            className="btn btn--quiet"
-            onClick={() => void runSave(() => saveMeta({ nodeType: "experiment" }))}
-          >
-            実験にする
-          </button>
-        ) : null}
+        <button
+          type="button"
+          className="btn btn--quiet"
+          disabled={preparing}
+          title="思いついたことを書き留める。ゲートなし、このカードは開いたまま"
+          onClick={() => void startWriteIssue(node.id)}
+        >
+          issue を書く
+        </button>
         <button type="button" className="btn btn--quiet" onClick={() => void revealInFinder(node.id)}>
           Finder で表示
         </button>
+        <button type="button" className="btn btn--quiet node-header__close" onClick={() => void closeCard()} title="カードを閉じる（Esc）">
+          閉じる
+        </button>
       </div>
       <TitleInput title={node.meta.title} onSave={(title) => saveMeta({ title })} />
-      {isQuestion ? null : (
-        <StatusTrack
-          status={node.meta.status}
-          hasResults={node.hasResults}
-          onChange={(status) => void runSave(() => saveMeta({ status }))}
-        />
-      )}
+      <OrphanNotes field="title" />
+      <StatusTrack
+        status={node.meta.status}
+        hasResults={node.hasResults}
+        onChange={(status) => void runSave(() => saveMeta({ status }))}
+      />
     </header>
   );
 }

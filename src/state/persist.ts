@@ -1,8 +1,7 @@
-/** 画面の小さな好み（ツリー幅・最後に選んだノード）を localStorage に覚える。失敗しても動く。 */
+/** 画面の小さな好み（最後に開いていたカード）を localStorage に覚える。失敗しても動く。 */
 
-const TREE_WIDTH_KEY = "enote:tree-width";
-const TREE_COLLAPSED_KEY = "enote:tree-collapsed";
-const selectedKey = (root: string) => `enote:selected:${root}`;
+const openedKey = (root: string) => `enote:opened:${root}`;
+const lastOpenedKey = (root: string) => `enote:last-opened:${root}`;
 
 function read(key: string): string | null {
   try {
@@ -21,27 +20,20 @@ function write(key: string, value: string | null): void {
   }
 }
 
-export function loadTreeWidth(fallback: number): number {
-  const n = Number(read(TREE_WIDTH_KEY));
-  return Number.isFinite(n) && n > 0 ? n : fallback;
+/** いま開いているカード（閉じていれば null）。次にプロジェクトを開いたとき、このカードを開いて始める。 */
+export function loadOpened(root: string): string | null {
+  return read(openedKey(root));
 }
 
-export function saveTreeWidth(width: number): void {
-  write(TREE_WIDTH_KEY, String(Math.round(width)));
+export function saveOpened(root: string, id: string | null): void {
+  write(openedKey(root), id);
 }
 
-export function loadTreeCollapsed(): boolean {
-  return read(TREE_COLLAPSED_KEY) === "1";
+/** 最後に開いたカード（閉じても残る。書き出しの対象）。 */
+export function loadLastOpened(root: string): string | null {
+  return read(lastOpenedKey(root));
 }
 
-export function saveTreeCollapsed(collapsed: boolean): void {
-  write(TREE_COLLAPSED_KEY, collapsed ? "1" : null);
-}
-
-export function loadSelected(root: string): string | null {
-  return read(selectedKey(root));
-}
-
-export function saveSelected(root: string, id: string | null): void {
-  write(selectedKey(root), id);
+export function saveLastOpened(root: string, id: string | null): void {
+  write(lastOpenedKey(root), id);
 }

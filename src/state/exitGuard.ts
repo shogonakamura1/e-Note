@@ -8,6 +8,7 @@
  */
 import { create } from "zustand";
 import { api } from "../lib/api";
+import { useOrphanDraftStore } from "./orphanDrafts";
 import { collectUnsaved, flushPendingSaves, type UnsavedItem } from "./pendingSaves";
 import { reportError } from "./toastStore";
 
@@ -28,7 +29,19 @@ export function answerExit(quit: boolean): void {
 
 /** 終了してよいか。全部保存できたら true。残りがあれば人に聞く。 */
 export async function handleExitRequest(): Promise<boolean> {
-  const unsaved = await collectUnsaved();
+  const pending = await collectUnsaved();
+  // 保存できなかった入力（退避したもの）はメモリにしかないので、終了すると消える
+  const orphans = useOrphanDraftStore.getState().drafts.length;
+  const unsaved: UnsavedItem[] =
+    orphans === 0
+      ? pending
+      : [
+          ...pending,
+          {
+            label: "保存できなかった入力",
+            message: `保存できなかった入力が ${orphans} 件あります（上部バーの「保存できなかった入力」から取り出せます）`,
+          },
+        ];
   if (unsaved.length === 0) return true;
   // 確認中にもう一度終了操作が来たら、前の問いは「終了しない」で閉じて聞き直す
   answerExit(false);

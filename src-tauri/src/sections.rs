@@ -108,7 +108,7 @@ pub fn normalize(text: &str) -> String {
 }
 
 /// 保存する内容の整形：改行を LF にし、前後の空行を除く（読み取りと同じ形）。
-fn prepare_content(content: &str) -> String {
+pub fn prepare_content(content: &str) -> String {
     let lf = content.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = lf.split_inclusive('\n').collect();
     trimmed_content(&lines)

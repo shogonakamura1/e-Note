@@ -1,6 +1,7 @@
 /** プロジェクト名のメニュー：別のフォルダを開く / 最近開いたプロジェクト / Finder で表示 / 閉じる。 */
 import type { RecentProject } from "../../lib/types";
 import { closeProject, openProject, pickAndOpenProject, revealInFinder } from "../../state/projectActions";
+import { startCreateExperiment, startWriteIssue } from "../../state/createFlowStore";
 import { useProjectStore } from "../../state/projectStore";
 import { Popover } from "../ui/Popover";
 
@@ -60,6 +61,28 @@ export function ProjectMenu({ name, root }: ProjectMenuProps) {
           <p className="menu__root" title={root}>
             {root}
           </p>
+          <button
+            type="button"
+            className="menu__item"
+            onClick={() => {
+              close();
+              void startCreateExperiment(null);
+            }}
+          >
+            新しいルートを作る
+          </button>
+          <button
+            type="button"
+            className="menu__item"
+            onClick={() => {
+              close();
+              void startWriteIssue(null);
+            }}
+          >
+            issue を書く
+            <span className="menu__path">どの実験にも属さない、先の話</span>
+          </button>
+          <hr className="menu__rule" />
           <button type="button" className="menu__item" onClick={() => { close(); void pickAndOpenProject(); }}>
             別のフォルダを開く
           </button>

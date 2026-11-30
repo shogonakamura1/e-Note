@@ -281,8 +281,15 @@ fn build_node(
     issues: &mut Vec<ProjectIssue>,
 ) -> ExperimentNode {
     let id = meta.id.clone();
-    let config = read_config(root, dir, &id, issues);
-    let runs = read_runs(root, dir, &id, issues);
+    let (config, runs) = if meta.is_issue() {
+        warn_issue_extras(root, dir, &id, issues);
+        (ConfigRead::none(), Vec::new())
+    } else {
+        (
+            read_config(root, dir, &id, issues),
+            read_runs(root, dir, &id, issues),
+        )
+    };
     let has_results = runs.iter().any(|r| r.metrics.is_some());
     derive_states(ExperimentNode {
         id: id.clone(),
@@ -299,6 +306,20 @@ fn build_node(
         prediction_state: PredictionState::Open,
         gate: GateState::Required,
     })
+}
+
+/// issue は config.yaml・runs/ を持たない。置かれていたら読まずに知らせる（AI が結果を置き間違えたなど）。
+fn warn_issue_extras(root: &Path, dir: &Path, id: &str, issues: &mut Vec<ProjectIssue>) {
+    for (name, what) in [("runs", "結果"), (CONFIG_YAML, "条件")] {
+        let path = dir.join(name);
+        if path.exists() {
+            issues.push(ProjectIssue::warning(
+                Some(id),
+                &rel_path(root, &path),
+                format!("issue ノードの{what}（{name}）は読みません。結果や条件は issue から作った実験ノードに置いてください"),
+            ));
+        }
+    }
 }
 
 fn parse_node_md(
@@ -338,6 +359,16 @@ struct ConfigRead {
     raw: Option<String>,
     value: Option<serde_json::Value>,
     error: Option<String>,
+}
+
+impl ConfigRead {
+    fn none() -> Self {
+        Self {
+            raw: None,
+            value: None,
+            error: None,
+        }
+    }
 }
 
 fn read_config(root: &Path, dir: &Path, id: &str, issues: &mut Vec<ProjectIssue>) -> ConfigRead {
@@ -510,6 +541,7 @@ fn check_parents(nodes: &[ExperimentNode], issues: &mut Vec<ProjectIssue>) {
         .iter()
         .map(|n| (n.id.as_str(), n.meta.parent.as_deref()))
         .collect();
+    let is_issue = |id: &str| nodes.iter().any(|n| n.id == id && n.meta.is_issue());
     for node in nodes {
         let path = format!("{NODES_DIR}/{}/{NODE_MD}", node.dir_name);
         match node.meta.parent.as_deref() {
@@ -523,6 +555,11 @@ fn check_parents(nodes: &[ExperimentNode], issues: &mut Vec<ProjectIssue>) {
                 Some(&node.id),
                 &path,
                 "親子関係が循環しています。ルートとして表示します",
+            )),
+            Some(p) if node.meta.is_issue() && is_issue(p) => issues.push(ProjectIssue::warning(
+                Some(&node.id),
+                &path,
+                format!("issue の下に issue は置けません（親 {p} も issue です）"),
             )),
             Some(_) => {}
         }

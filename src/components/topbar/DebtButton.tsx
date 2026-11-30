@@ -2,7 +2,7 @@
  * 考察負債：有効な skip を持つノード数。0 のときは静か、1 以上で朱。押すと一覧、選ぶとそのノードへ。
  */
 import type { ExperimentNode } from "../../lib/types";
-import { selectNode } from "../../state/projectActions";
+import { openCard } from "../../state/projectActions";
 import { TRIGGER_LABELS, formatMonthDay } from "../ui/format";
 import { Popover } from "../ui/Popover";
 
@@ -41,7 +41,7 @@ export function DebtButton({ debtNodes }: DebtButtonProps) {
                     className="menu__item debt-item"
                     onClick={() => {
                       close();
-                      void selectNode(node.id);
+                      void openCard(node.id);
                     }}
                   >
                     <span className="debt-item__title">

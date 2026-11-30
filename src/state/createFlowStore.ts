@@ -1,18 +1,28 @@
 /**
- * 子ノードを作る流れ（docs/architecture.md 6.6）：ゲート → （スキップ入力）→ 作成フォーム。
- * スキップはここに持っておくだけで、子ノードが作られるときに createNode の parentSkip で一緒に送る。
+ * ノードを作る流れ（docs/architecture.md 6.6）。作れるものは 2 種類：
+ * - 実験：ゲートを持つノード（親が実験ならその親、親が issue ならその issue の親の実験）の gate を見る。
+ *   required ならゲート → （スキップ入力）→ 作成フォーム
+ * - issue：いつでも書ける（ゲートなし）。すぐ issue の作成フォーム
+ *
+ * スキップはここに持っておくだけで、実験が作られるときに createNode の parentSkip で一緒に送る。
  * 途中でやめたら何も記録しない。
  */
 import { create } from "zustand";
-import type { ParentSkipInput } from "../lib/types";
+import { nearestExperimentAncestor } from "../lib/tree";
+import type { ExperimentNode, ParentSkipInput } from "../lib/types";
+import { deriveProject } from "../hooks/useProjectDerived";
 import { flushPendingSaves } from "./pendingSaves";
 import { useProjectStore } from "./projectStore";
 
 export type CreateStep = "gate" | "skip" | "form";
+export type CreateKind = "experiment" | "issue";
 
 export interface CreateFlow {
-  /** null ならルート（最初のノード）を作る。 */
+  kind: CreateKind;
+  /** null なら親なし（ルートの実験・どの実験にも属さない issue）。 */
   parentId: string | null;
+  /** ゲートを持つノード（実験を作るときだけ。無ければ null）。 */
+  carrierId: string | null;
   step: CreateStep;
   parentSkip: ParentSkipInput | null;
 }
@@ -35,25 +45,44 @@ export const useCreateFlowStore = create<CreateFlowState>((set) => ({
 /** 流れを始めたボタン。閉じたらここへフォーカスを戻す（body に落とさない）。 */
 let returnFocus: HTMLElement | null = null;
 
-/** 「子ノードを作る」。未保存の入力を保存し終えてから、最新のスナップショットで親の gate を見る。 */
-export async function startCreateChild(parentId: string | null): Promise<void> {
+/** 実験を作るときに考察を確かめる相手（3.3 のゲートを持つノード）。 */
+export function gateCarrierOf(parentId: string | null): ExperimentNode | null {
+  const snapshot = useProjectStore.getState().snapshot;
+  if (!snapshot || parentId === null) return null;
+  const { tree, byId } = deriveProject(snapshot);
+  const parent = byId.get(parentId);
+  if (!parent) return null;
+  if (parent.meta.type === "experiment") return parent;
+  const carrier = nearestExperimentAncestor(tree, parentId);
+  return carrier === null ? null : (byId.get(carrier) ?? null);
+}
+
+/** 保存を待ってから流れを始める。保存できない欄が残っていれば始めない。 */
+async function begin(kind: CreateKind, parentId: string | null): Promise<void> {
   const flowStore = useCreateFlowStore.getState();
-  returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   if (flowStore.preparing || flowStore.flow) return;
+  returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   flowStore.setPreparing(true);
   try {
-    const saved = await flushPendingSaves();
-    if (!saved) return;
-    const parent =
-      parentId === null
-        ? null
-        : useProjectStore.getState().snapshot?.nodes.find((n) => n.id === parentId) ?? null;
-    if (parentId !== null && !parent) return;
-    const step: CreateStep = parent?.gate === "required" ? "gate" : "form";
-    useCreateFlowStore.getState().setFlow({ parentId, step, parentSkip: null });
+    if (!(await flushPendingSaves())) return;
+    const snapshot = useProjectStore.getState().snapshot;
+    if (parentId !== null && !snapshot?.nodes.some((n) => n.id === parentId)) return;
+    const carrier = kind === "experiment" ? gateCarrierOf(parentId) : null;
+    const step: CreateStep = carrier?.gate === "required" ? "gate" : "form";
+    useCreateFlowStore.getState().setFlow({ kind, parentId, carrierId: carrier?.id ?? null, step, parentSkip: null });
   } finally {
     useCreateFlowStore.getState().setPreparing(false);
   }
+}
+
+/** 「実験を作る」。parentId は実験か issue（issue から実験を生やす）か null（ルート）。 */
+export function startCreateExperiment(parentId: string | null): Promise<void> {
+  return begin("experiment", parentId);
+}
+
+/** 「issue を書く」。parentId は実験か null（どの実験にも属さない issue）。ゲートはかけない。 */
+export function startWriteIssue(parentId: string | null): Promise<void> {
+  return begin("issue", parentId);
 }
 
 /**

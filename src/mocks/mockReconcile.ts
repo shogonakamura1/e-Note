@@ -25,6 +25,7 @@ export function isBlank(text: string): boolean {
 }
 
 export function hasResults(node: MockNode): boolean {
+  if (node.meta.type === "issue") return false;
   return node.runs.some((r) => r.metrics !== null || r.error !== null);
 }
 
@@ -77,6 +78,8 @@ function statusStep(meta: NodeMeta, node: MockNode): NodeMeta {
 }
 
 export function reconcileNode(node: MockNode, now: string = nowRfc3339()): MockNode {
+  // 規則 1〜5 は experiment だけ
+  if (node.meta.type === "issue") return node;
   const meta = statusStep(resolveSkipStep(lockStep(node.meta, node, now), node, now), node);
   return meta === node.meta ? node : { ...node, meta };
 }
@@ -91,10 +94,46 @@ export function predictionStateOf(node: MockNode): PredictionState {
 }
 
 export function gateOf(node: MockNode): GateState {
-  if (node.meta.type === "question") return "clear";
+  if (node.meta.type === "issue") return "clear";
   if (reviewedBoth(node.sections)) return "clear";
   if (hasActiveSkipMeta(node.meta) && node.meta.skip?.triggerType === "presentation") {
     return "deferred";
   }
   return "required";
+}
+
+/**
+ * 3.3 の規則 6（Closes）：experiment の status が reviewed **に変わったとき**、closes が true で親が open の issue なら閉じる。
+ * 「変わったとき」だけ（出来事）なので、変わる前（before）と後（after）を比べる。開き直した issue は閉じ直さない。
+ */
+export function applyCloses(before: readonly MockNode[], after: readonly MockNode[], now: string): MockNode[] {
+  const prevStatus = new Map(before.map((n) => [n.meta.id, n.meta.status]));
+  const closing = new Map<string, string>();
+  for (const n of after) {
+    const becameReviewed = n.meta.type === "experiment" && n.meta.status === "reviewed" && prevStatus.get(n.meta.id) !== "reviewed";
+    if (becameReviewed && n.meta.closes && n.meta.parent !== null && !closing.has(n.meta.parent)) {
+      closing.set(n.meta.parent, n.meta.id);
+    }
+  }
+  if (closing.size === 0) return after.slice();
+  return after.map((n) => {
+    const by = closing.get(n.meta.id);
+    if (by === undefined || n.meta.type !== "issue" || n.meta.status !== "open") return n;
+    return { ...n, meta: { ...n.meta, status: "closed", closedAt: now, closedBy: by, closeReason: "completed" } };
+  });
+}
+
+/** 新しい実験を作るときに考察を確かめる相手：作る実験の親が experiment ならその親、issue ならいちばん近い祖先の experiment。 */
+export function gateCarrier(nodes: readonly MockNode[], parentId: string | null): MockNode | null {
+  const byId = new Map(nodes.map((n) => [n.meta.id, n]));
+  let current = parentId;
+  let guard = 0;
+  while (current !== null && guard <= nodes.length) {
+    const node = byId.get(current);
+    if (!node) return null;
+    if (node.meta.type === "experiment") return node;
+    current = node.meta.parent;
+    guard += 1;
+  }
+  return null;
 }

@@ -1,6 +1,6 @@
 /** 判断理由（rationale）。ルートは「なぜここから始めるか」、子は「親 0001 からの判断」。 */
 import type { ExperimentNode } from "../../lib/types";
-import { selectNode } from "../../state/projectActions";
+import { openCard } from "../../state/projectActions";
 import { PageRow } from "./PageRow";
 import { PenField } from "./PenField";
 
@@ -17,7 +17,7 @@ const FIELD_ID = "field-rationale";
 export function RationaleRow({ node, parent, isOrphan, onSave }: RationaleRowProps) {
   const label = parent ? `親 ${parent.id} からの判断` : "なぜここから始めるか";
   const note = parent ? (
-    <button type="button" className="link-button" onClick={() => void selectNode(parent.id)}>
+    <button type="button" className="link-button" onClick={() => void openCard(parent.id)}>
       {parent.id} {parent.meta.title}
     </button>
   ) : isOrphan ? (

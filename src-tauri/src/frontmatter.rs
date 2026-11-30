@@ -1,7 +1,7 @@
 //! node.md の frontmatter。読み取りは寛容に、書き込みはトップレベルキー単位の行差し替え。
 //! 変更していない行は 1 バイトも変えない。
 
-use crate::model::{NodeMeta, NodeStatus, NodeType, SkipInfo, SkipTriggerType};
+use crate::model::{IssueCloseReason, NodeMeta, NodeStatus, NodeType, SkipInfo, SkipTriggerType};
 use crate::yaml_value::{format_id, format_opt_string, format_string, scalar_to_string};
 use serde_norway::{Mapping, Value as Yaml};
 
@@ -293,8 +293,9 @@ pub fn plain_value(s: &str) -> FmValue {
 }
 
 /// 新規ノードの frontmatter（規約のキー順、行末コメントなし）。`---` 行を含む。
+/// experiment は `closes` まで、issue は `close_reason` まで（`docs/folder-convention.md` の例の順）。
 pub fn render_new(meta: &NodeMeta, eol: &str) -> String {
-    let entries: Vec<(&str, FmValue)> = vec![
+    let mut entries: Vec<(&str, FmValue)> = vec![
         ("id", id_value(Some(&meta.id))),
         ("title", string_value(Some(&meta.title))),
         ("parent", id_value(meta.parent.as_deref())),
@@ -302,6 +303,21 @@ pub fn render_new(meta: &NodeMeta, eol: &str) -> String {
         ("type", plain_value(meta.node_type.as_str())),
         ("created_at", string_value(meta.created_at.as_deref())),
         ("rationale", string_value(meta.rationale.as_deref())),
+    ];
+    entries.extend(match meta.node_type {
+        NodeType::Experiment => experiment_entries(meta),
+        NodeType::Issue => issue_entries(meta),
+    });
+    let mut out = format!("---{eol}");
+    entries
+        .iter()
+        .for_each(|(k, v)| out.push_str(&render(k, v, None, eol)));
+    out.push_str(&format!("---{eol}"));
+    out
+}
+
+fn experiment_entries(meta: &NodeMeta) -> Vec<(&'static str, FmValue)> {
+    vec![
         (
             "diff_override_reason",
             string_value(meta.diff_override_reason.as_deref()),
@@ -319,13 +335,37 @@ pub fn render_new(meta: &NodeMeta, eol: &str) -> String {
             plain_value(bool_str(meta.prediction_late)),
         ),
         ("skip", skip_value(meta.skip.as_ref())),
-    ];
-    let mut out = format!("---{eol}");
-    entries
-        .iter()
-        .for_each(|(k, v)| out.push_str(&render(k, v, None, eol)));
-    out.push_str(&format!("---{eol}"));
-    out
+        ("closes", plain_value(bool_str(meta.closes))),
+    ]
+}
+
+fn issue_entries(meta: &NodeMeta) -> Vec<(&'static str, FmValue)> {
+    vec![
+        ("closed_at", string_value(meta.closed_at.as_deref())),
+        ("closed_by", id_value(meta.closed_by.as_deref())),
+        (
+            "close_reason",
+            plain_value(meta.close_reason.map_or("null", |r| r.as_str())),
+        ),
+    ]
+}
+
+/// issue の開閉に関わる 4 キーの書き込み。
+pub fn issue_state_updates(
+    status: NodeStatus,
+    closed_at: Option<&str>,
+    closed_by: Option<&str>,
+    reason: Option<IssueCloseReason>,
+) -> Vec<(&'static str, FmValue)> {
+    vec![
+        ("status", plain_value(status.as_str())),
+        ("closed_at", string_value(closed_at)),
+        ("closed_by", id_value(closed_by)),
+        (
+            "close_reason",
+            plain_value(reason.map_or("null", |r| r.as_str())),
+        ),
+    ]
 }
 
 pub fn bool_str(b: bool) -> &'static str {
@@ -349,6 +389,7 @@ pub fn parse_meta(
         _ => return Err("frontmatter がキーと値の組（マッピング）になっていません".to_string()),
     };
     let mut warnings = Vec::new();
+    let node_type = read_type(&map, &mut warnings);
     let meta = NodeMeta {
         id: read_id(&map, "id").unwrap_or_else(|| {
             warnings.push(format!(
@@ -363,8 +404,8 @@ pub fn parse_meta(
             slug.to_string()
         }),
         parent: read_id(&map, "parent"),
-        status: read_status(&map, &mut warnings),
-        node_type: read_type(&map, &mut warnings),
+        status: read_status(&map, node_type, &mut warnings),
+        node_type,
         created_at: read_string(&map, "created_at", &mut warnings),
         rationale: read_string(&map, "rationale", &mut warnings),
         diff_override_reason: read_string(&map, "diff_override_reason", &mut warnings),
@@ -372,6 +413,10 @@ pub fn parse_meta(
         prediction_hash: read_string(&map, "prediction_hash", &mut warnings),
         prediction_late: read_bool(&map, "prediction_late", &mut warnings),
         skip: read_skip(&map, &mut warnings),
+        closes: read_bool(&map, "closes", &mut warnings),
+        closed_at: read_string(&map, "closed_at", &mut warnings),
+        closed_by: read_id(&map, "closed_by"),
+        close_reason: read_close_reason(&map, &mut warnings),
     };
     Ok((meta, warnings))
 }
@@ -420,14 +465,35 @@ fn read_bool(map: &Mapping, key: &str, warnings: &mut Vec<String>) -> bool {
     }
 }
 
-fn read_status(map: &Mapping, warnings: &mut Vec<String>) -> NodeStatus {
-    match read_string(map, "status", warnings) {
-        None => NodeStatus::Draft,
-        Some(s) => NodeStatus::parse(s.trim()).unwrap_or_else(|| {
-            warnings.push(format!("status「{s}」は不明です。draft として扱います"));
-            NodeStatus::Draft
-        }),
+/// experiment は 6 つのステータス（未知は draft + 警告）。issue は `closed` 以外を `open` として読む
+/// （旧 `type: question` の `draft` などで警告を出さない）。
+fn read_status(map: &Mapping, node_type: NodeType, warnings: &mut Vec<String>) -> NodeStatus {
+    let raw = read_string(map, "status", warnings);
+    let parsed = raw.as_deref().map(|s| NodeStatus::parse(s.trim()));
+    match node_type {
+        NodeType::Issue if parsed == Some(Some(NodeStatus::Closed)) => NodeStatus::Closed,
+        NodeType::Issue => NodeStatus::Open,
+        NodeType::Experiment => match (raw, parsed.flatten()) {
+            (None, _) => NodeStatus::Draft,
+            (Some(_), Some(st)) if !matches!(st, NodeStatus::Open | NodeStatus::Closed) => st,
+            (Some(s), _) => {
+                warnings.push(format!(
+                    "status「{s}」は実験には使えません。draft として扱います"
+                ));
+                NodeStatus::Draft
+            }
+        },
     }
+}
+
+fn read_close_reason(map: &Mapping, warnings: &mut Vec<String>) -> Option<IssueCloseReason> {
+    let raw = read_string(map, "close_reason", warnings)?;
+    IssueCloseReason::parse(raw.trim()).or_else(|| {
+        warnings.push(format!(
+            "close_reason「{raw}」は不明です（completed / not_planned）。理由なしとして扱います"
+        ));
+        None
+    })
 }
 
 fn read_type(map: &Mapping, warnings: &mut Vec<String>) -> NodeType {
@@ -562,6 +628,24 @@ mod tests {
         assert_eq!(skip.trigger_type, SkipTriggerType::Date);
         assert!(skip.is_active());
         assert_eq!(warnings.len(), 2, "{warnings:?}");
+    }
+
+    #[test]
+    fn issue_status_reads_closed_or_open_and_experiment_rejects_issue_states() {
+        let read = |yaml: &str| parse_meta(&format!("id: \"0001\"\n{yaml}"), "0001", "s").unwrap();
+        let (m, w) = read("title: t\ntype: question\nstatus: draft\n");
+        assert_eq!((m.node_type, m.status), (NodeType::Issue, NodeStatus::Open));
+        assert!(w.is_empty(), "{w:?}");
+        let (m, _) = read(
+            "title: t\ntype: issue\nstatus: closed\nclosed_by: 6\nclose_reason: not_planned\n",
+        );
+        assert_eq!(m.status, NodeStatus::Closed);
+        assert_eq!(m.closed_by.as_deref(), Some("0006"));
+        assert_eq!(m.close_reason, Some(IssueCloseReason::NotPlanned));
+        let (m, w) = read("title: t\nstatus: open\ncloses: true\n");
+        assert_eq!(m.status, NodeStatus::Draft);
+        assert!(m.closes);
+        assert_eq!(w.len(), 1);
     }
 
     #[test]

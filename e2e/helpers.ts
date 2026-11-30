@@ -12,16 +12,37 @@ type MockWindow = Window & { __enoteMock: MockControls };
 
 export async function openSample(page: Page): Promise<void> {
   await page.goto("/");
-  await expect(page.locator(".node-page")).toBeVisible();
+  await expect(page.locator(".canvas.is-settled")).toBeVisible();
 }
 
-export function treeCard(page: Page, id: string): Locator {
-  return page.locator(`[data-tree-id="${id}"]`);
+/** 閉じたカード（開いているカードには無い）。 */
+export function card(page: Page, id: string): Locator {
+  return page.locator(`[data-card-id="${id}"]`);
+}
+
+/** 開いたカードの中のページ。 */
+export function openPage(page: Page, id: string): Locator {
+  return page.locator(`.node-page[aria-label^="${id} "]`);
+}
+
+/**
+ * カードを開こうとする（フォーカスして Enter）。キャンバスは transform で動くので、
+ * 画面の外や開いたカードの下にあるカードはクリックできない。結果は確かめない。
+ */
+export async function tryOpenCard(page: Page, id: string): Promise<void> {
+  await card(page, id).focus();
+  await card(page, id).press("Enter");
 }
 
 export async function selectNode(page: Page, id: string): Promise<void> {
-  await treeCard(page, id).click();
-  await expect(page.locator(`.node-page[aria-label^="${id} "]`)).toBeVisible();
+  await tryOpenCard(page, id);
+  await expect(openPage(page, id)).toBeVisible();
+}
+
+/** 開いているカードを「閉じる」で閉じる。 */
+export async function closeOpenCard(page: Page): Promise<void> {
+  await page.locator(".open-card").getByRole("button", { name: "閉じる", exact: true }).click();
+  await expect(page.locator(".open-card")).toHaveCount(0);
 }
 
 export function debtCount(page: Page): Locator {
@@ -53,6 +74,6 @@ export async function fillCreateForm(page: Page, title: string, slug: string, ra
   await form.getByLabel("タイトル").fill(title);
   await form.getByLabel(/フォルダ名/).fill(slug);
   await form.getByLabel(/次の判断/).fill(rationale);
-  await form.getByRole("button", { name: "子ノードを作る" }).click();
+  await form.getByRole("button", { name: "実験を作る" }).click();
   await expect(dialog(page)).toHaveCount(0);
 }

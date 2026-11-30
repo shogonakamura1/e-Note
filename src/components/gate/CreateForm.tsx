@@ -1,26 +1,32 @@
 /**
- * 作成フォーム：種別（実験 / 疑問）、タイトル、スラッグ（タイトルから候補。手で直したら追従をやめる）、次の判断（必須）。
- * Enter での送信は、変換中の Enter を除いて明示的に扱う（フォームの暗黙の送信には頼らない）。
+ * 実験の作成フォーム（docs/architecture.md 6.6）：タイトル、スラッグ（タイトルから候補。手で直したら追従をやめる）、
+ * 次の判断（必須）。issue から作るときは issue のタイトルと内容を上に見せ、「考察済みになったら #issue を閉じる」
+ * （closes。既定で入れる）を置く。Enter での送信は、変換中の Enter を除いて明示的に扱う。
  */
 import { useId, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { isValidSlug, suggestSlug } from "../../lib/slug";
-import type { ExperimentNode, NodeType, ParentSkipInput } from "../../lib/types";
+import type { ExperimentNode, ParentSkipInput } from "../../lib/types";
 import { AutoTextarea } from "../ui/AutoTextarea";
 import { TRIGGER_LABELS } from "../ui/format";
 import { isCommitEnter } from "../ui/keys";
 
 export interface CreateFormValues {
-  nodeType: NodeType;
   title: string;
   slug: string;
   rationale: string;
+  closes: boolean;
 }
 
 export interface CreateFormProps {
+  /** 親（実験か issue）。null ならルート。 */
   parent: ExperimentNode | null;
+  /** ゲートを持つノード（config のコピー元でもある）。 */
+  carrier: ExperimentNode | null;
   parentSkip: ParentSkipInput | null;
   submitting: boolean;
+  /** 親なしで作るときのボタンの名前（「最初のノードを作る」「新しいルートを作る」）。 */
+  rootLabel?: string;
   onCancel: () => void;
   onSubmit: (values: CreateFormValues) => void;
 }
@@ -36,27 +42,8 @@ function validate(v: CreateFormValues): Validation {
   return {
     title: title === "" ? "タイトルを書いてください。" : title.length > 120 ? "タイトルは 120 文字までです。" : null,
     slug: isValidSlug(v.slug) ? null : "英小文字・数字・ハイフンで、先頭は英数字（40 文字まで）。例：temp-low",
-    rationale: v.rationale.trim() === "" ? "なぜこのノードを作るのかを書いてください。" : null,
+    rationale: v.rationale.trim() === "" ? "なぜこの実験をするのかを書いてください。" : null,
   };
-}
-
-interface KindChoiceProps {
-  value: NodeType;
-  onChange: (kind: NodeType) => void;
-}
-
-function KindChoice({ value, onChange }: KindChoiceProps) {
-  return (
-    <fieldset className="kind-choice">
-      <legend className="field-label">種別</legend>
-      {(["experiment", "question"] as const).map((kind) => (
-        <label key={kind} className={`kind-choice__item ${value === kind ? "is-checked" : ""}`}>
-          <input type="radio" name="node-kind" checked={value === kind} onChange={() => onChange(kind)} />
-          {kind === "experiment" ? "実験" : "疑問（確かめていないこと）"}
-        </label>
-      ))}
-    </fieldset>
-  );
 }
 
 interface ErrorTextProps {
@@ -67,8 +54,24 @@ function ErrorText({ message }: ErrorTextProps) {
   return message ? <p className="field-error">{message}</p> : null;
 }
 
-function useCreateFormState() {
-  const [values, setValues] = useState<CreateFormValues>({ nodeType: "experiment", title: "", slug: "", rationale: "" });
+interface IssueQuoteProps {
+  issue: ExperimentNode;
+}
+
+/** issue から作るとき、その issue のタイトルと内容を見せる。 */
+function IssueQuote({ issue }: IssueQuoteProps) {
+  return (
+    <div className="issue-quote">
+      <p className="issue-quote__head">
+        <span className="issue-quote__id">#{issue.id}</span> {issue.meta.title}
+      </p>
+      {issue.sections.question.trim() ? <p className="issue-quote__body">{issue.sections.question}</p> : null}
+    </div>
+  );
+}
+
+function useCreateFormState(fromIssue: boolean) {
+  const [values, setValues] = useState<CreateFormValues>({ title: "", slug: "", rationale: "", closes: fromIssue });
   const [slugTouched, setSlugTouched] = useState(false);
   const set = (patch: Partial<CreateFormValues>) => setValues((v) => ({ ...v, ...patch }));
   const setTitle = (title: string) =>
@@ -80,10 +83,17 @@ function useCreateFormState() {
   return { values, slugTouched, set, setTitle, setSlug };
 }
 
-export function CreateForm({ parent, parentSkip, submitting, onCancel, onSubmit }: CreateFormProps) {
-  const { values, slugTouched, set, setTitle, setSlug } = useCreateFormState();
+function rationaleLabel(parent: ExperimentNode | null): string {
+  if (!parent) return "なぜここから始めるか";
+  if (parent.meta.type === "issue") return `次の判断（#${parent.id} をどう確かめるか）`;
+  return `次の判断（${parent.id} の結果を見て、なぜこれをやるか）`;
+}
+
+export function CreateForm({ parent, carrier, parentSkip, submitting, rootLabel = "最初のノードを作る", onCancel, onSubmit }: CreateFormProps) {
+  const fromIssue = parent?.meta.type === "issue";
+  const { values, slugTouched, set, setTitle, setSlug } = useCreateFormState(fromIssue);
   const [tried, setTried] = useState(false);
-  const ids = { title: useId(), slug: useId(), rationale: useId() };
+  const ids = { title: useId(), slug: useId(), rationale: useId(), closes: useId() };
   const errors = validate(values);
   const shown = (key: keyof Validation) => (tried ? errors[key] : null);
   const slugHint = !slugTouched && values.title !== "" && values.slug === "";
@@ -91,7 +101,7 @@ export function CreateForm({ parent, parentSkip, submitting, onCancel, onSubmit 
   const submit = () => {
     setTried(true);
     if (errors.title || errors.slug || errors.rationale || submitting) return;
-    onSubmit({ ...values, title: values.title.trim() });
+    onSubmit({ ...values, title: values.title.trim(), closes: fromIssue && values.closes });
   };
   const onEnter = (event: KeyboardEvent<HTMLInputElement>) => {
     if (!isCommitEnter(event)) return;
@@ -101,12 +111,12 @@ export function CreateForm({ parent, parentSkip, submitting, onCancel, onSubmit 
 
   return (
     <form className="create-form" onSubmit={(e) => e.preventDefault()} noValidate>
-      {parentSkip && parent ? (
+      {parentSkip && carrier ? (
         <p className="create-form__skip">
-          {parent.id} の考察はスキップとして記録されます（再通知：{TRIGGER_LABELS[parentSkip.triggerType]}）。
+          {carrier.id} の考察はスキップとして記録されます（再通知：{TRIGGER_LABELS[parentSkip.triggerType]}）。
         </p>
       ) : null}
-      <KindChoice value={values.nodeType} onChange={(nodeType) => set({ nodeType })} />
+      {fromIssue && parent ? <IssueQuote issue={parent} /> : null}
 
       <label className="field-label" htmlFor={ids.title}>
         タイトル
@@ -141,7 +151,7 @@ export function CreateForm({ parent, parentSkip, submitting, onCancel, onSubmit 
       {!shown("slug") && slugHint ? <p className="field-help">日本語だけのタイトルからは作れないので、英小文字で付けてください。</p> : null}
 
       <label className="field-label" htmlFor={ids.rationale}>
-        {parent ? `次の判断（${parent.id} の結果を見て、なぜこれをやるか）` : "なぜここから始めるか"}
+        {rationaleLabel(parent)}
       </label>
       <AutoTextarea
         id={ids.rationale}
@@ -154,19 +164,24 @@ export function CreateForm({ parent, parentSkip, submitting, onCancel, onSubmit 
       />
       <ErrorText message={shown("rationale")} />
 
+      {fromIssue && parent ? (
+        <label className="check-line" htmlFor={ids.closes}>
+          <input id={ids.closes} type="checkbox" checked={values.closes} onChange={(e) => set({ closes: e.target.checked })} />
+          この実験が考察済みになったら #{parent.id} を閉じる
+        </label>
+      ) : null}
+
       <p className="create-form__note">
-        {values.nodeType === "question"
-          ? "疑問ノードは葉になります（下に子ノードは作れません）。config.yaml は作りません。"
-          : parent
-            ? `${parent.id} の config.yaml をコピーします。変えたいキーだけ、作ったあとに書き換えてください。`
-            : "推奨カテゴリの雛形で config.yaml を作ります。"}
+        {carrier
+          ? `${carrier.id} の config.yaml をコピーします。変えたいキーだけ、作ったあとに書き換えてください。`
+          : "推奨カテゴリの雛形で config.yaml を作ります。"}
       </p>
       <div className="modal__actions">
         <button type="button" className="btn btn--quiet" onClick={onCancel}>
           やめる
         </button>
         <button type="button" className="btn btn--primary" disabled={submitting} onClick={submit}>
-          {parent ? "子ノードを作る" : "最初のノードを作る"}
+          {parent ? "実験を作る" : rootLabel}
         </button>
       </div>
     </form>

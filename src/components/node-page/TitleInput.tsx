@@ -6,6 +6,7 @@ import { useRef } from "react";
 import type { KeyboardEvent } from "react";
 import { useDraftField } from "../../hooks/useDraftField";
 import { isCommitEnter, isComposingKey } from "../ui/keys";
+import { useStashTarget } from "./nodePageContext";
 
 export interface TitleInputProps {
   title: string;
@@ -15,7 +16,13 @@ export interface TitleInputProps {
 export function TitleInput({ title, onSave }: TitleInputProps) {
   const ref = useRef<HTMLInputElement>(null);
   // 1 行の短い欄なので、打っている途中では保存せず、確定（Enter・フォーカスを外す）で保存する
-  const field = useDraftField({ remote: title, save: onSave, autosave: false, label: "タイトル" });
+  const field = useDraftField({
+    remote: title,
+    save: onSave,
+    autosave: false,
+    label: "タイトル",
+    stashAs: useStashTarget("title"),
+  });
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (isComposingKey(event)) return;

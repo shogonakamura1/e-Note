@@ -9,18 +9,25 @@ document.addEventListener("securitypolicyviolation", (e) =>
   violations.push(`${e.violatedDirective} ${e.blockedURI}`),
 );
 
-// 1. 起動：最近開いたプロジェクトが自動で開き、ツリーとページが出ている
+// 1. 起動：最近開いたプロジェクトが自動で開き、キャンバスにカードが並んでいる
 const page = await booted();
 const first = await snapshot();
 await report("boot: プロジェクトが自動で開く", page && first, {
-  cards: all("[data-tree-id]").length,
-  page: page?.getAttribute("aria-label"),
+  cards: all(".react-flow__node").length,
+  openCard: one(".node-page")?.getAttribute("aria-label") ?? null,
   revision: first?.revision,
   states: first?.nodes.map((n) => `${n.id}:${n.meta.status}:${n.predictionState}:${n.gate}`),
 });
 const root = first.root;
 
-// 2. 見た目の土台：スタイルシートと書体が当たっている（CSP に止められていない）
+// 2. 見た目の土台：スタイルシートと書体が当たっている（CSP に止められていない）。
+//    カードを開くと、その場で広がって等倍に寄る（入力欄が拡大縮小されていない）
+await selectNode("0001");
+await sleep(500);
+await report("canvas: 開いたカードは等倍", /scale\(1\)$/.test(one(".react-flow__viewport")?.style.transform ?? ""), {
+  transform: one(".react-flow__viewport")?.style.transform,
+  openCardWidth: one(".canvas-card.is-open")?.offsetWidth,
+});
 const pen = one("#field-question");
 const bar = one("[data-tauri-drag-region]");
 await report("style: トークン・書体・ドラッグ領域", pen && bar, {
@@ -52,7 +59,7 @@ await report("save_section: 入力が自動保存される", afterGap, {
 });
 
 // 6. ゲート → 理由付きスキップ → 子ノード作成
-withText("button", "子ノードを作る").click();
+withText("button", "実験を作る").click();
 const gate = await until(dialog);
 const gateTitle = gate?.textContent.slice(0, 60);
 withText("button", "理由を書いてスキップ", gate).click();
@@ -64,8 +71,9 @@ await until(() => labelled("タイトル", dialog()));
 type(labelled("タイトル", dialog()), "few-shot例を3つ足す");
 type(labelled("フォルダ名", dialog()), "few-shot");
 type(labelled("次の判断", dialog()), "リスト形式で上がったので、例示でさらに上がるか見たい");
-withText("button", "子ノードを作る", dialog()).click();
-const created = await until(() => one('[data-tree-id="0005"]'));
+withText("button", "実験を作る", dialog()).click();
+// 作った子のカードが開いた状態になる
+const created = await until(() => openedPage("0005"));
 const afterCreate = await snapshot();
 await report("create_node: ゲート → スキップ → 子ができ、負債が増える", created && nodeOf(afterCreate, "0005"), {
   gateTitle,

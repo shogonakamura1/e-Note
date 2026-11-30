@@ -7,7 +7,7 @@ use crate::fsutil::{
 };
 use crate::model::{
     CreateNodeInput, CreateNodeResult, ExperimentNode, GateState, NodeMeta, NodeStatus, NodeType,
-    ParentSkipInput, ProjectSnapshot, SkipInfo, SkipTriggerType,
+    ParentSkipInput, ProjectSnapshot, SectionKey, SkipInfo, SkipTriggerType,
 };
 use crate::ops::{find_node, inherited_config, rewrite_node_md, set_keys_or_err, validate_title};
 use crate::reconcile::load_project;
@@ -23,20 +23,28 @@ const MAX_NODE_NUMBER: u32 = 9999;
 struct NewNode {
     title: String,
     slug: String,
-    rationale: String,
+    /// issue では任意。
+    rationale: Option<String>,
     node_type: NodeType,
+    /// issue の本文（`## 問い`）。experiment では空。
+    body: String,
 }
 
 pub fn create_node(root: &Path, input: &CreateNodeInput, now: &str) -> AppResult<CreateNodeResult> {
     let new = validate_input(input)?;
     let snapshot = load_project(root, now)?;
     let parent = match input.parent_id.as_deref() {
-        Some(pid) => Some(check_parent(&snapshot, pid)?),
+        Some(pid) => Some(check_parent(&snapshot, pid, new.node_type)?),
         None => None,
     };
-    let skip = match parent {
-        Some(p) if p.gate == GateState::Required => {
-            Some(skip_for_parent(p, input.parent_skip.as_ref(), now)?)
+    // ゲートを持つノード：作る実験の親が experiment ならその親、issue ならその祖先の実験。issue にはゲートなし。
+    let carrier = match new.node_type {
+        NodeType::Experiment => parent.and_then(|p| nearest_experiment(&snapshot, p)),
+        NodeType::Issue => None,
+    };
+    let skip = match carrier {
+        Some(c) if c.gate == GateState::Required => {
+            Some(skip_for_carrier(c, input.parent_skip.as_ref(), now)?)
         }
         _ => None,
     };
@@ -47,27 +55,17 @@ pub fn create_node(root: &Path, input: &CreateNodeInput, now: &str) -> AppResult
     fs::create_dir_all(&nodes_dir).map_err(|e| AppError::io("作成", &nodes_dir, e))?;
     let id = next_id(&nodes_dir)?;
     let config = match new.node_type {
-        NodeType::Experiment => Some(inherited_config(root, parent)?),
-        NodeType::Question => None,
+        NodeType::Experiment => Some(inherited_config(root, carrier)?),
+        NodeType::Issue => None,
     };
-    let node_md = render_node_md(&id, &new, parent.map(|p| p.id.as_str()), now);
+    let closes = input.closes && parent.is_some_and(|p| p.meta.is_issue());
+    let node_md = render_node_md(&id, &new, parent.map(|p| p.id.as_str()), closes, now);
     let dir_name = format!("{id}-{}", new.slug);
     write_node_dir(&nodes_dir, &dir_name, &node_md, config.as_deref())?;
-    if let (Some(p), Some(skip)) = (parent, skip)
-        && let Err(e) = record_parent_skip(root, p, &skip)
+    if let (Some(c), Some(skip)) = (carrier, skip)
+        && let Err(e) = record_skip(root, c, &skip)
     {
-        // 子だけ残ると「スキップの記録なしで子ができた」状態になるので取り消す。
-        let rollback = fs::remove_dir_all(nodes_dir.join(&dir_name));
-        return Err(match rollback {
-            Ok(()) => e,
-            Err(re) => AppError::new(
-                e.code,
-                format!(
-                    "{}（作りかけの {dir_name} も消せませんでした: {re}）",
-                    e.message
-                ),
-            ),
-        });
+        return Err(roll_back(&nodes_dir, &dir_name, e));
     }
     Ok(CreateNodeResult {
         snapshot: load_project(root, now)?,
@@ -82,35 +80,81 @@ fn validate_input(input: &CreateNodeInput) -> AppResult<NewNode> {
             "スラッグは小文字英数字とハイフンで、先頭は英数字、40 文字以内にしてください（例: temp-low）。",
         ));
     }
-    let rationale = input.rationale.trim();
-    if rationale.is_empty() {
+    let node_type = NodeType::parse(&input.node_type)
+        .ok_or_else(|| AppError::invalid(format!("種別「{}」はありません。", input.node_type)))?;
+    let rationale = Some(input.rationale.trim().to_string()).filter(|r| !r.is_empty());
+    if node_type == NodeType::Experiment && rationale.is_none() {
         return Err(AppError::invalid(
             "「次の判断」（なぜこのノードを作るか）を書いてください。",
         ));
     }
-    let node_type = NodeType::parse(&input.node_type)
-        .ok_or_else(|| AppError::invalid(format!("種別「{}」はありません。", input.node_type)))?;
+    let body = match node_type {
+        NodeType::Issue => sections::prepare_content(&input.body),
+        NodeType::Experiment => String::new(),
+    };
+    if let Some(h) = sections::forbidden_heading(&body) {
+        return Err(AppError::invalid(format!(
+            "本文に見出しと同じ行「{}」は書けません。別の書き方にしてください。",
+            h.heading()
+        )));
+    }
     Ok(NewNode {
         title,
         slug: input.slug.clone(),
-        rationale: rationale.to_string(),
+        rationale,
         node_type,
+        body,
     })
 }
 
-fn check_parent<'a>(snapshot: &'a ProjectSnapshot, pid: &str) -> AppResult<&'a ExperimentNode> {
+/// 親子の組み合わせ：experiment の親は experiment / issue、issue の親は experiment だけ。
+fn check_parent<'a>(
+    snapshot: &'a ProjectSnapshot,
+    pid: &str,
+    child_type: NodeType,
+) -> AppResult<&'a ExperimentNode> {
     let parent = find_node(snapshot, pid)?;
-    if parent.meta.node_type == NodeType::Question {
+    if parent.meta.is_issue() && child_type == NodeType::Issue {
         return Err(AppError::invalid(
-            "疑問ノードの下には子ノードを作れません。先に「実験にする」を選んでください。",
+            "issue の下に issue は作れません。実験の下か、どこにも属さない issue として作ってください。",
         ));
     }
     Ok(parent)
 }
 
-/// 親のゲートが required のとき、記録する skip を作る。入力が無ければ gate_required。
-fn skip_for_parent(
-    parent: &ExperimentNode,
+/// `node` 自身か、いちばん近い祖先の実験（issue を飛ばす）。循環していても止まる。
+pub(crate) fn nearest_experiment<'a>(
+    snapshot: &'a ProjectSnapshot,
+    node: &'a ExperimentNode,
+) -> Option<&'a ExperimentNode> {
+    let mut current = node;
+    for _ in 0..=snapshot.nodes.len() {
+        if !current.meta.is_issue() {
+            return Some(current);
+        }
+        current = snapshot.node(current.meta.parent.as_deref()?)?;
+    }
+    None
+}
+
+/// skip を書けなかったときに作ったばかりの子を消す。
+/// 子だけ残ると「スキップの記録なしで子ができた」状態になるため。
+fn roll_back(nodes_dir: &Path, dir_name: &str, e: AppError) -> AppError {
+    match fs::remove_dir_all(nodes_dir.join(dir_name)) {
+        Ok(()) => e,
+        Err(re) => AppError::new(
+            e.code,
+            format!(
+                "{}（作りかけの {dir_name} も消せませんでした: {re}）",
+                e.message
+            ),
+        ),
+    }
+}
+
+/// ゲートを持つノードの gate が required のとき、記録する skip を作る。入力が無ければ gate_required。
+fn skip_for_carrier(
+    carrier: &ExperimentNode,
     input: Option<&ParentSkipInput>,
     now: &str,
 ) -> AppResult<SkipInfo> {
@@ -118,8 +162,8 @@ fn skip_for_parent(
         return Err(AppError::new(
             ErrorCode::GateRequired,
             format!(
-                "親ノード {} の「予測とのズレ」「考察」がまだ空です。書くか、理由を付けてスキップしてください。",
-                parent.id
+                "実験 {} の「予測とのズレ」「考察」がまだ空です。書くか、理由を付けてスキップしてください。",
+                carrier.id
             ),
         ));
     };
@@ -141,11 +185,11 @@ fn skip_for_parent(
     })
 }
 
-/// 親に skip を書く（前の skip は上書き）。status は読み直しの reconcile が決める
+/// ゲートを持つノードに skip を書く（前の skip は上書き）。status は読み直しの reconcile が決める
 /// （結果が入っていれば skipped、まだなら人間が選んだまま）。
-fn record_parent_skip(root: &Path, parent: &ExperimentNode, skip: &SkipInfo) -> AppResult<()> {
+fn record_skip(root: &Path, carrier: &ExperimentNode, skip: &SkipInfo) -> AppResult<()> {
     let updates: Vec<(&str, FmValue)> = vec![("skip", frontmatter::skip_value(Some(skip)))];
-    rewrite_node_md(root, parent, |text| set_keys_or_err(text, &updates))
+    rewrite_node_md(root, carrier, |text| set_keys_or_err(text, &updates))
 }
 
 /// ルートを作るとき：config.template.yaml が無ければ既定の内容で作る。
@@ -177,25 +221,51 @@ fn next_id(nodes_dir: &Path) -> AppResult<String> {
     Ok(format!("{:04}", max + 1))
 }
 
-fn render_node_md(id: &str, new: &NewNode, parent: Option<&str>, now: &str) -> String {
+fn render_node_md(
+    id: &str,
+    new: &NewNode,
+    parent: Option<&str>,
+    closes: bool,
+    now: &str,
+) -> String {
     let meta = NodeMeta {
         id: id.to_string(),
         title: new.title.clone(),
         parent: parent.map(str::to_string),
-        status: NodeStatus::Draft,
+        status: match new.node_type {
+            NodeType::Experiment => NodeStatus::Draft,
+            NodeType::Issue => NodeStatus::Open,
+        },
         node_type: new.node_type,
         created_at: Some(now.to_string()),
-        rationale: Some(new.rationale.clone()),
+        rationale: new.rationale.clone(),
         diff_override_reason: None,
         prediction_locked_at: None,
         prediction_hash: None,
         prediction_late: false,
         skip: None,
+        closes,
+        closed_at: None,
+        closed_by: None,
+        close_reason: None,
     };
+    let sections: Vec<(SectionKey, String)> = SectionKey::ALL
+        .into_iter()
+        .map(|k| {
+            (
+                k,
+                if k == SectionKey::Question {
+                    new.body.clone()
+                } else {
+                    String::new()
+                },
+            )
+        })
+        .collect();
     format!(
         "{}{}",
         frontmatter::render_new(&meta, "\n"),
-        sections::empty_body("\n")
+        sections::render_body("", &sections, "\n")
     )
 }
 

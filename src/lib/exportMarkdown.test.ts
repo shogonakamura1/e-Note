@@ -190,11 +190,12 @@ describe("buildExportMarkdown (sample project)", () => {
     expect(md).toContain("- 削除 `b`: 2");
   });
 
-  it("writes a note instead of a diff for question nodes and marks them", () => {
+  it("writes the sample issue (0004) as a short section", () => {
     const md = buildExportMarkdown(snapshot, "0004", { exportedAt: EXPORTED_AT });
     expect(md).toContain("経路: 0001 → 0004");
-    expect(md).toContain("種別: question");
-    expect(md).toContain("疑問ノードに条件はありません");
+    expect(md).toContain("## 0004 issue：IUPAC名だけ極端に弱い？");
+    expect(md).toContain("- 状態: 未解決");
+    expect(md).not.toContain("### 条件\n（");
   });
 
   it("makes every blank section explicit", () => {
@@ -326,12 +327,21 @@ describe("buildExportMarkdown with a summary that has its own headings", () => {
 describe("buildExportMarkdown: 「条件」の親は画面（ツリー上の親）と揃える", () => {
   const config = { model: { name: "m" } };
 
-  it("親が疑問ノードなら差分を取らず全文を出す", () => {
-    const question = makeNode({ id: "0001", meta: { type: "question" } });
+  it("issue から生やした実験の「条件」は、issue の親の実験との差分（画面と同じ）", () => {
+    const base = makeNode({ id: "0001", config, configRaw: "model:\n  name: m\n" });
+    const issue = makeNode({ id: "0002", parent: "0001", meta: { type: "issue", status: "open" } });
+    const child = makeNode({ id: "0003", parent: "0002", config: { model: { name: "m2" } }, configRaw: "model:\n  name: m2\n" });
+    const md = buildExportMarkdown(makeSnapshot([base, issue, child]), "0003", { exportedAt: new Date(0) });
+    expect(md).toContain("### 条件（0001 との差分。issue #0002 から）");
+    expect(md).toContain("`model.name`");
+    expect(md).toContain("m → m2");
+  });
+
+  it("祖先に実験が無い（親なしの issue から生やした）実験は全文を出す", () => {
+    const issue = makeNode({ id: "0001", meta: { type: "issue", status: "open" } });
     const child = makeNode({ id: "0002", parent: "0001", config, configRaw: "model:\n  name: m\n" });
-    const md = buildExportMarkdown(makeSnapshot([question, child]), "0002", { exportedAt: new Date(0) });
-    expect(md).toContain("### 条件（親 0001 は疑問ノードのため全文）");
-    expect(md).not.toContain("追加 `model.name`");
+    const md = buildExportMarkdown(makeSnapshot([issue, child]), "0002", { exportedAt: new Date(0) });
+    expect(md).toContain("### 条件（比べる実験が無いため全文）");
   });
 
   it("親子が循環しているノードは、画面と同じくルート扱いで全文を出す", () => {
@@ -340,5 +350,44 @@ describe("buildExportMarkdown: 「条件」の親は画面（ツリー上の親�
     const md = buildExportMarkdown(makeSnapshot([a, b]), "0002", { exportedAt: new Date(0) });
     expect(md).toContain("### 条件（親 0001 が解決できないため全文）");
     expect(md).not.toContain("との差分");
+  });
+});
+
+describe("buildExportMarkdown: 経路上の issue は短く出す", () => {
+  const base = makeNode({ id: "0001", sections: { question: "Q", prediction: "P", gap: "G", discussion: "D" } });
+  const issue = (meta: Parameters<typeof makeNode>[0]["meta"]) =>
+    makeNode({
+      id: "0006",
+      parent: "0001",
+      title: "few-shotも試したい",
+      meta: { type: "issue", status: "open", createdAt: "2026-11-13T15:00:00+09:00", ...meta },
+      sections: { question: "例示を3つ入れたら複数化合物でも取りこぼさないか" },
+    });
+  const child = makeNode({ id: "0007", parent: "0006", meta: { closes: true } });
+
+  it("見出し・状態・内容だけを出し、予測や条件の欄は出さない", () => {
+    const md = buildExportMarkdown(makeSnapshot([base, issue({}), child]), "0007", { exportedAt: new Date(0) });
+    const section = md.slice(md.indexOf("## 0006"), md.indexOf("## 0007"));
+    expect(section).toContain("## 0006 issue：few-shotも試したい");
+    expect(section).toContain("- 状態: 未解決");
+    expect(section).toContain("例示を3つ入れたら複数化合物でも取りこぼさないか");
+    expect(section).not.toContain("### 予測");
+    expect(section).not.toContain("### 条件");
+    expect(md).toContain("経路: 0001 → 0006 → 0007");
+  });
+
+  it("閉じた issue は「解決（0007）」か「見送り」", () => {
+    const solved = buildExportMarkdown(
+      makeSnapshot([base, issue({ status: "closed", closeReason: "completed", closedBy: "0007", closedAt: "2026-11-14T10:00:00+09:00" }), child]),
+      "0007",
+      { exportedAt: new Date(0) },
+    );
+    expect(solved).toContain("- 状態: 解決（0007）");
+    const dropped = buildExportMarkdown(
+      makeSnapshot([base, issue({ status: "closed", closeReason: "not_planned", closedAt: "2026-11-14T10:00:00+09:00" }), child]),
+      "0007",
+      { exportedAt: new Date(0) },
+    );
+    expect(dropped).toContain("- 状態: 見送り");
   });
 });

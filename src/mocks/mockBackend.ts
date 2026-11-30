@@ -16,7 +16,7 @@ import type {
 } from "../lib/types";
 import { DEFAULT_TEMPLATE, SAMPLE_NAME, SAMPLE_ROOT, loadSampleNodes, loadSampleTemplate, type MockNode } from "./fixtures";
 import { createNodeOp, fail, findNode, parseConfig, replaceNode, saveConfigOp, saveSectionOp, updateMetaOp } from "./mockOps";
-import { gateOf, hasResults, nowRfc3339, predictionStateOf, reconcileNode } from "./mockReconcile";
+import { applyCloses, gateOf, hasResults, nowRfc3339, predictionStateOf, reconcileNode } from "./mockReconcile";
 import { installMockControls } from "./mockControls";
 
 export interface MockProject {
@@ -81,9 +81,10 @@ export function loadProject(path: string): MockProject {
   return { root: path, name, template: DEFAULT_TEMPLATE, templateExists: false, nodes: [], issues: [], experimentsMd: "missing" };
 }
 
+/** 規則 1〜5（各実験）のあとに規則 6（Closes。reviewed に変わった実験が親の issue を閉じる）。 */
 export function reconcileAll(nodes: readonly MockNode[]): MockNode[] {
   const now = nowRfc3339();
-  return nodes.map((n) => reconcileNode(n, now));
+  return applyCloses(nodes, nodes.map((n) => reconcileNode(n, now)), now);
 }
 
 export function toSnapshot(project: MockProject): ProjectSnapshot {

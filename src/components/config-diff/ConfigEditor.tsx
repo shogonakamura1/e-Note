@@ -6,6 +6,7 @@ import { useDraftField } from "../../hooks/useDraftField";
 import { errorMessage } from "../../lib/types";
 import { AutoTextarea } from "../ui/AutoTextarea";
 import { ConflictNotice } from "../node-page/ConflictNotice";
+import { useStashTarget } from "../node-page/nodePageContext";
 
 export interface ConfigEditorProps {
   raw: string;
@@ -20,6 +21,7 @@ export function ConfigEditor({ raw, hasResults, onSave, onClose }: ConfigEditorP
     remote: raw,
     label: "config.yaml",
     autosave: false,
+    stashAs: useStashTarget("config.yaml"),
     reportErrors: false,
     save: async (value) => {
       try {
@@ -61,7 +63,15 @@ export function ConfigEditor({ raw, hasResults, onSave, onClose }: ConfigEditorP
         </p>
       ) : null}
       <div className="config-editor__actions">
-        <button type="button" className="btn btn--quiet" onClick={onClose}>
+        <button
+          type="button"
+          className="btn btn--quiet"
+          onClick={() => {
+            // 自分でやめたので、下書きは捨てる（退避しない）
+            field.discard();
+            onClose();
+          }}
+        >
           やめる
         </button>
         <button type="button" className="btn btn--primary" disabled={field.saving} onClick={() => void save()}>

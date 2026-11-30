@@ -14,8 +14,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from "react";
 import type { ChangeEvent, CompositionEvent } from "react";
 import { draftReducer, initDraft, isDirty, shouldSave, type DraftEvent, type DraftState } from "../state/draftMachine";
+import { useOrphanDraftStore, type OrphanTarget } from "../state/orphanDrafts";
 import { registerFlusher, type UnsavedItem } from "../state/pendingSaves";
-import { reportError } from "../state/toastStore";
+import { notify, reportError } from "../state/toastStore";
 
 export const AUTOSAVE_DELAY_MS = 800;
 /** 保存中に打ち足された分を追いかけて保存する回数の上限。 */
@@ -36,6 +37,11 @@ export interface UseDraftFieldOptions {
   delayMs?: number;
   /** false なら保存の失敗をトーストに出さない（呼ぶ側がその場に出すとき）。 */
   reportErrors?: boolean;
+  /**
+   * 欄が消える（アンマウント）ときに保存できていない下書きの退避先。渡すと、最後の保存に失敗した下書きを
+   * 捨てずに「保存できなかった入力」として残す（src/state/orphanDrafts.ts）。
+   */
+  stashAs?: OrphanTarget;
 }
 
 export interface DraftInputProps {
@@ -173,6 +179,7 @@ export function useDraftField(options: UseDraftFieldOptions): DraftField {
 
   // 待ち合わせへの登録。autosave の欄は保存を試み、明示保存の欄は勝手に保存せず残りを報告する
   const labelRef = useLatest(label);
+  const stashRef = useLatest(options.stashAs);
   useEffect(() => {
     const unregister = registerFlusher(async () => {
       if (disabledRef.current) return null;
@@ -182,9 +189,17 @@ export function useDraftField(options: UseDraftFieldOptions): DraftField {
     });
     return () => {
       unregister();
-      if (autosave) void flush();
+      // 最後に保存を試み、保存できなかった下書きは退避する（ノードが消えた・ロックされた・明示保存の編集中など）
+      const target = stashRef.current;
+      void (async () => {
+        const saved = disabledRef.current ? false : autosave ? await flush() : !isDirty(read());
+        const last = read();
+        if (saved || !isDirty(last) || !target) return;
+        useOrphanDraftStore.getState().stash({ ...target, label: labelRef.current, text: last.draft });
+        notify(`「${labelRef.current}」の入力を保存できなかったので、上部バーの「保存できなかった入力」に残しました`);
+      })();
     };
-  }, [autosave, flush, read, labelRef, disabledRef]);
+  }, [autosave, flush, read, labelRef, disabledRef, stashRef]);
 
   const inputProps = useMemo<DraftInputProps>(
     () => ({

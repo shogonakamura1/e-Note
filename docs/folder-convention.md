@@ -30,7 +30,7 @@ id: "0002"
 title: temperatureを下げる
 parent: "0001"
 status: done            # draft | planned | running | done | reviewed | skipped
-type: experiment        # experiment | question（未解決の疑問の葉ノード）
+type: experiment        # experiment | issue（下の「issue ノード」）
 created_at: 2026-11-12T10:00:00+09:00
 rationale: 親の結果で出力のばらつきが大きかったので、サンプリングの影響を切り分けたい
 diff_override_reason: null   # 変更キー2つ以上で続行したときの理由
@@ -42,6 +42,7 @@ skip: null
 #   reason: 兄弟ノードの結果と比べてから考察したい
 #   trigger: { type: next_child }   # next_child | presentation | date | after_n_nodes | sibling_result
 #   created_at: ...
+closes: false                # 親が issue のとき、この実験が考察済みになったらその issue を閉じる
 ---
 
 ## 問い
@@ -54,6 +55,39 @@ skip: null
 ```
 
 本文は H2 見出し（`## 問い` など）で区切ってパースする。見出し名は固定。
+
+## issue ノード
+
+実験の途中でも書ける「次にやりたいこと・疑問」。そこから実験を生やす（GitHub の issue → PR と同じ流れ）。
+実験と同じく `nodes/<4桁連番>-<スラッグ>/node.md` に置く。config.yaml・runs/ は持たない。
+
+```markdown
+---
+id: "0006"
+title: few-shotも試したい
+parent: "0003"          # 思いついた実験。どの実験にも属さないなら null
+status: open            # open | closed
+type: issue
+created_at: 2026-11-13T15:00:00+09:00
+rationale: null         # 任意
+closed_at: null
+closed_by: null         # 自動で閉じたときの実験の id
+close_reason: null      # completed（解決した）| not_planned（やらないと決めた）
+---
+
+## 問い
+（issue の内容。やりたいこと・疑問を書く）
+
+## 予測
+
+## 予測とのズレ
+
+## 考察
+```
+
+- issue の下には実験だけを置ける（issue の下に issue は置かない）。issue から生やした実験は `parent` が issue になる。
+- 実験の `config.yaml` と親との差分は、いちばん近い祖先の**実験**（issue を飛ばす）と比べる。
+- 旧名 `type: question` は issue として読む（ファイルは書き換えない）。そのときの status は `closed` 以外を `open` として扱う。
 
 ## metrics.json
 
@@ -89,6 +123,7 @@ env_keys:          # 「意図しない差分」として別色にするキー
 このフォルダは e-Note で管理している。実験を実行・結果を配置するときは以下に従うこと。
 
 - 対象ノードは `nodes/<id>-<slug>/`。新しいノードを勝手に作らない（人間が e-Note で作る）
+- `type: issue` のノード（次にやりたいこと・疑問）には結果を置かない。結果を置くのは `type: experiment` のノードだけ
 - 実験に使った設定は、そのノードの `config.yaml` をそのまま使う。変更が必要なら実行前に人間に確認する
 - 結果は `runs/<run名>/metrics.json`（`{"metrics": {...}}` 形式、数値のみ）と `runs/<run名>/outputs/` に置く
 - 図は `figures/` に png で置く

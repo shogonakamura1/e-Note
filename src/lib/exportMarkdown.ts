@@ -4,7 +4,7 @@ import type { ConfigDiffEntry, ConfigDiffResult } from "./configDiff";
 import { SKIP_TRIGGER_LABELS, hasActiveSkip } from "./debt";
 import { formatMetric, summarizeRuns } from "./stats";
 import type { RunsTable } from "./stats";
-import { buildTree, pathFromRoot } from "./tree";
+import { buildTree, nearestExperimentAncestor, pathFromRoot } from "./tree";
 import type { TreeModel } from "./tree";
 import type { ExperimentNode, PredictionState, ProjectSnapshot } from "./types";
 
@@ -109,33 +109,38 @@ function renderDiffBody(node: ExperimentNode, parent: ExperimentNode, snapshot: 
 }
 
 /**
- * 「条件」の比較相手。画面（useProjectDerived）と同じく、ツリー上の親（buildTree の parentId）で、
- * それが experiment のときだけ差分を取る。それ以外は全文を出し、見出しで理由を言う。
+ * 「条件」の比較相手。画面（useProjectDerived）と同じく、いちばん近い祖先の実験（issue を飛ばす）。
+ * 比べる実験が無ければ全文を出し、見出しで理由を言う。
  */
 type ConditionsBase =
-  | { kind: "diff"; parent: ExperimentNode }
+  | { kind: "diff"; base: ExperimentNode; heading: string }
   | { kind: "full"; heading: string };
 
 function conditionsBase(node: ExperimentNode, tree: TreeModel): ConditionsBase {
-  const parentId = tree.byId.get(node.id)?.parentId ?? null;
-  const parent = parentId === null ? undefined : tree.byId.get(parentId)?.node;
-  if (parent !== undefined && parent.meta.type === "experiment") return { kind: "diff", parent };
-  if (parent !== undefined) return { kind: "full", heading: `条件（親 ${parent.id} は疑問ノードのため全文）` };
+  const item = tree.byId.get(node.id);
+  const baseId = nearestExperimentAncestor(tree, node.id);
+  const base = baseId === null ? undefined : tree.byId.get(baseId)?.node;
+  if (base !== undefined) {
+    const direct = item?.parentId === base.id;
+    return {
+      kind: "diff",
+      base,
+      heading: direct ? `条件（親 ${base.id} との差分）` : `条件（${base.id} との差分。issue #${item?.parentId ?? ""} から）`,
+    };
+  }
+  if (item?.parentId) return { kind: "full", heading: "条件（比べる実験が無いため全文）" };
   if (node.meta.parent !== null) return { kind: "full", heading: `条件（親 ${node.meta.parent} が解決できないため全文）` };
   return { kind: "full", heading: "条件（ルート）" };
 }
 
 function renderConditions(node: ExperimentNode, tree: TreeModel, snapshot: ProjectSnapshot): string {
-  if (node.meta.type === "question") {
-    return "### 条件\n（疑問ノードに条件はありません）";
-  }
   const base = conditionsBase(node, tree);
   if (base.kind === "full") {
     const raw = node.configRaw;
     const body = raw === null ? "（config.yaml なし）" : `\`\`\`yaml\n${raw.replace(/\n$/, "")}\n\`\`\``;
     return `### ${base.heading}\n${body}`;
   }
-  return `### 条件（親 ${base.parent.id} との差分）\n${renderDiffBody(node, base.parent, snapshot)}`;
+  return `### ${base.heading}\n${renderDiffBody(node, base.base, snapshot)}`;
 }
 
 function cell(text: string): string {
@@ -209,7 +214,27 @@ function renderHeader(node: ExperimentNode): string {
   return rows.join("\n");
 }
 
+/** issue の状態の書き方（未解決／解決（0007）／見送り）。 */
+export function issueStateLabel(node: ExperimentNode): string {
+  if (node.meta.status !== "closed") return "未解決";
+  if (node.meta.closeReason === "not_planned") return "見送り";
+  return node.meta.closedBy ? `解決（${node.meta.closedBy}）` : "解決";
+}
+
+/** 経路上の issue は短く：見出し・状態・内容だけ。 */
+function renderIssue(node: ExperimentNode): string {
+  const closed = node.meta.closedAt ? ` ／ 閉じた日: ${dateOnly(node.meta.closedAt)}` : "";
+  return [
+    `## ${node.id} issue：${node.meta.title}`,
+    "",
+    `- 状態: ${issueStateLabel(node)} ／ 作成: ${dateOnly(node.meta.createdAt)}${closed}`,
+    "",
+    bodyOrBlank(node.sections.question),
+  ].join("\n");
+}
+
 function renderNode(node: ExperimentNode, tree: TreeModel, snapshot: ProjectSnapshot): string {
+  if (node.meta.type === "issue") return renderIssue(node);
   return [
     renderHeader(node),
     `### 問い\n${bodyOrBlank(node.sections.question)}`,

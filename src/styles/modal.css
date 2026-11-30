@@ -337,3 +337,36 @@
   border-radius: 1px;
   background: var(--warn-line);
 }
+
+/* issue から実験を作るとき、その issue を引用して見せる */
+.issue-quote {
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  border: 1.5px dashed var(--paper-margin-rule);
+  border-radius: var(--radius-slip);
+  background: var(--slip);
+}
+
+.issue-quote__head {
+  font-family: var(--font-pen);
+  font-weight: 600;
+}
+
+.issue-quote__id {
+  color: var(--ink-muted);
+  font-family: var(--font-type);
+  font-size: var(--text-xs);
+}
+
+.issue-quote__body {
+  margin-top: 4px;
+  color: var(--ink-muted);
+  font-family: var(--font-pen);
+  font-size: var(--text-sm);
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+
+.issue-form__lead {
+  margin: 0 0 14px;
+}

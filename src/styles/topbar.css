@@ -71,16 +71,6 @@
   box-shadow: var(--focus-ring-cover);
 }
 
-.topbar__button--icon {
-  width: 30px;
-  padding: 0;
-  justify-content: center;
-}
-
-.topbar__button--icon[aria-pressed="true"] {
-  color: var(--cover-ink);
-}
-
 .topbar__quiet {
   padding: 0 var(--space-2);
   color: #6f857a;
@@ -307,4 +297,72 @@
 .issue-item__message {
   color: var(--ink);
   font-size: var(--text-sm);
+}
+
+/* 保存できなかった入力：注意の黄（朱はブレーキだけ） */
+.orphan-button {
+  gap: 7px;
+  color: var(--warn-on-cover);
+}
+
+.orphan-button__count {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--warn-on-cover);
+  color: var(--cover);
+  font-family: var(--font-type);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+}
+
+.orphan-list {
+  display: grid;
+  gap: 6px;
+  padding: 0 4px 4px;
+}
+
+.orphan-item {
+  padding: 10px 12px;
+  border-left: 3px solid var(--warn-line);
+  border-radius: 0 4px 4px 0;
+  background: var(--slip-shade);
+}
+
+.orphan-item__head {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.orphan-item__id {
+  color: var(--ink-muted);
+  font-family: var(--font-type);
+  font-size: var(--text-xs);
+}
+
+.orphan-item__meta {
+  color: var(--ink-faint);
+  font-size: var(--text-xs);
+}
+
+.orphan-item__text {
+  max-height: 9.5em;
+  margin-top: 6px;
+  overflow: auto;
+  color: var(--ink);
+  font-family: var(--font-pen);
+  font-weight: var(--pen-weight);
+  line-height: 1.75;
+  white-space: pre-wrap;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.orphan-item__actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
 }

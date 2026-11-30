@@ -73,10 +73,10 @@ describe("listPresentationReminders", () => {
     expect(result.map((n) => n.id)).toEqual(["0002", "0003"]);
   });
 
-  it("ignores nodes off the path, question nodes and unknown ids", () => {
+  it("ignores nodes off the path, issue nodes and unknown ids", () => {
     const nodes = [
       makeNode({ id: "0001", sections: filled }),
-      makeNode({ id: "0002", meta: { type: "question" } }),
+      makeNode({ id: "0002", meta: { type: "issue", status: "open" } }),
       makeNode({ id: "0003" }),
     ];
     expect(listPresentationReminders(nodes, ["0001", "0002", "0999"])).toEqual([]);

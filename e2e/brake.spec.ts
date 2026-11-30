@@ -13,7 +13,9 @@ import {
   openSample,
   savedSection,
   selectNode,
-  treeCard,
+  card,
+  closeOpenCard,
+  openPage,
 } from "./helpers";
 
 test.beforeEach(async ({ page }) => {
@@ -24,7 +26,7 @@ test("考察が空の親から子を作ろうとするとゲートが出て、�
   await expect(debtCount(page)).toHaveText("0");
   await selectNode(page, "0002");
 
-  await page.getByRole("button", { name: "子ノードを作る" }).click();
+  await page.getByRole("button", { name: "実験を作る", exact: true }).click();
   await expect(dialog(page).getByRole("heading", { name: "0002 の考察がまだです" })).toBeVisible();
   await expect(dialog(page)).toContainText("予測とのズレ");
 
@@ -40,20 +42,20 @@ test("考察が空の親から子を作ろうとするとゲートが出て、�
   await fillCreateForm(page, "few-shot例を3つ足す", "few-shot", "リスト形式で上がったので、例示でさらに上がるか見たい");
 
   await expect(debtCount(page)).toHaveText("1");
-  await expect(treeCard(page, "0005")).toBeVisible();
-  await expect(page.locator('.node-page[aria-label^="0005 "]')).toBeVisible();
+  // 作った子のカードが開いた状態になる
+  await expect(openPage(page, "0005")).toBeVisible();
 
   // next_child でスキップした親からもう 1 つ作ろうとすると、もう一度聞かれる
   await selectNode(page, "0002");
   await expect(page.locator(".skip-band")).toContainText("兄弟ノードの結果と並べてから考察したい");
-  await page.getByRole("button", { name: "子ノードを作る" }).click();
+  await page.getByRole("button", { name: "実験を作る", exact: true }).click();
   await expect(dialog(page).getByRole("heading", { name: "0002 の考察がまだです" })).toBeVisible();
   await expect(dialog(page)).toContainText("前にも");
 });
 
 test("スキップを入力しても作成をやめたら何も記録されない", async ({ page }) => {
   await selectNode(page, "0002");
-  await page.getByRole("button", { name: "子ノードを作る" }).click();
+  await page.getByRole("button", { name: "実験を作る", exact: true }).click();
   await dialog(page).getByRole("button", { name: "理由を書いてスキップ" }).click();
   await dialog(page).getByLabel(/考察を書かない理由/).fill("あとで");
   await dialog(page).getByLabel(/書き出し（発表準備）のときまで聞かない/).check();
@@ -66,20 +68,20 @@ test("スキップを入力しても作成をやめたら何も記録されな�
 
 test("ゲートで「考察を書く」を選ぶと、閉じて最初の空欄にフォーカスが移る", async ({ page }) => {
   await selectNode(page, "0002");
-  await page.getByRole("button", { name: "子ノードを作る" }).click();
+  await page.getByRole("button", { name: "実験を作る", exact: true }).click();
   await dialog(page).getByRole("button", { name: "考察を書く" }).click();
   await expect(dialog(page)).toHaveCount(0);
   await expect(page.locator("#field-gap")).toBeFocused();
 });
 
 test("変更キーが 2 つあるノードは対照チェックの警告が出て、理由を書くと静かになる", async ({ page }) => {
+  await expect(card(page, "0003").locator(".closed-card__conditions")).toHaveClass(/is-caution/);
   await selectNode(page, "0003");
   const band = page.locator(".control-band");
   await expect(band).toHaveClass(/is-open/);
   await expect(band).toContainText("変更キーが 2 個あります");
   await expect(page.locator(".diff-entry--class-env")).toContainText("env.git_commit");
   await expect(page.locator(".diff-entry--class-env")).toContainText("環境の差分");
-  await expect(treeCard(page, "0003").locator(".tree-card__keys")).toHaveClass(/is-caution/);
 
   const reason = page.locator("#field-diff-override");
   await reason.fill("git_commit はログ出力の修正だけで推論には影響しない");
@@ -87,7 +89,8 @@ test("変更キーが 2 つあるノードは対照チェックの警告が出�
 
   await expect(band).toHaveClass(/is-settled/);
   await expect(reason).toHaveValue("git_commit はログ出力の修正だけで推論には影響しない");
-  await expect(treeCard(page, "0003").locator(".tree-card__keys")).not.toHaveClass(/is-caution/);
+  await closeOpenCard(page);
+  await expect(card(page, "0003").locator(".closed-card__conditions")).not.toHaveClass(/is-caution/);
 });
 
 test("結果が届くと予測がロックされ、日付印が押されて書き換えられなくなる", async ({ page }) => {
@@ -106,7 +109,7 @@ test("結果が届くと予測がロックされ、日付印が押されて書�
 
 test("予測を書かないまま結果が入ると「予測なし」の角印が出る", async ({ page }) => {
   await selectNode(page, "0002");
-  await page.getByRole("button", { name: "子ノードを作る" }).click();
+  await page.getByRole("button", { name: "実験を作る", exact: true }).click();
   await dialog(page).getByRole("button", { name: "理由を書いてスキップ" }).click();
   await dialog(page).getByLabel(/考察を書かない理由/).fill("先に回したい");
   await dialog(page).getByLabel(/書き出し（発表準備）のときまで聞かない/).check();
@@ -115,7 +118,8 @@ test("予測を書かないまま結果が入ると「予測なし」の角印�
 
   await addRun(page, "0005");
   await expect(page.locator(".corner-stamp")).toContainText("予測なし");
-  await expect(treeCard(page, "0005")).toContainText("予測なし");
+  await closeOpenCard(page);
+  await expect(card(page, "0005")).toContainText("予測なし");
 });
 
 test("予測とのズレと考察を書くと考察済みになり、子を作るときにゲートが出ない", async ({ page }) => {
@@ -125,10 +129,12 @@ test("予測とのズレと考察を書くと考察済みになり、子を作�
   await page.locator("#field-discussion").blur();
 
   await expect(page.locator(".status-step.is-current")).toContainText("考察済み");
-  await expect(treeCard(page, "0002").locator(".status-mark")).toHaveClass(/status-mark--reviewed/);
+  await closeOpenCard(page);
+  await expect(card(page, "0002").locator(".status-mark")).toHaveClass(/status-mark--reviewed/);
 
-  await page.getByRole("button", { name: "子ノードを作る" }).click();
-  await expect(dialog(page).getByRole("heading", { name: "子ノードを作る" })).toBeVisible();
+  await selectNode(page, "0002");
+  await page.getByRole("button", { name: "実験を作る", exact: true }).click();
+  await expect(dialog(page).getByRole("heading", { name: "実験を作る" })).toBeVisible();
   await expect(dialog(page)).not.toContainText("考察がまだです");
 });
 
