@@ -6,9 +6,11 @@
  * - 問い・予測・予測とのズレ・考察・判断理由は人間の欄。Claude には書かせない（ボタンも出さない）
  */
 import { useEffect, useMemo, useRef } from "react";
+import type { CSSProperties } from "react";
 import { deriveProject } from "../../hooks/useProjectDerived";
 import type { ExperimentNode, ProjectSnapshot } from "../../lib/types";
 import {
+  cancelClaude,
   closeClaudePanel,
   draftConfig,
   draftSummary,
@@ -17,7 +19,8 @@ import {
   useClaudeStore,
 } from "../../state/claudeStore";
 import { useProjectStore } from "../../state/projectStore";
-import { Composer } from "./Composer";
+import { Composer, isComposing } from "./Composer";
+import { PanelResizer } from "./PanelResizer";
 import { TurnView } from "./TurnView";
 
 interface ActionAvailability {
@@ -105,6 +108,7 @@ export function ClaudePanel() {
   const status = useClaudeStore((s) => s.status);
   const allTurns = useClaudeStore((s) => s.turns);
   const sessions = useClaudeStore((s) => s.sessions);
+  const panelWidth = useClaudeStore((s) => s.panelWidth);
   const listRef = useRef<HTMLOListElement>(null);
   const root = snapshot?.root ?? null;
   const turns = useMemo(() => allTurns.filter((t) => t.root === root), [allTurns, root]);
@@ -125,7 +129,19 @@ export function ClaudePanel() {
   const unavailable = status !== null && !status.available;
 
   return (
-    <aside className="claude-panel" id="claude-panel" aria-label="Claude">
+    <aside
+      className="claude-panel"
+      id="claude-panel"
+      aria-label="Claude"
+      style={{ "--claude-panel-w": `${panelWidth}px` } as CSSProperties}
+      onKeyDown={(event) => {
+        // Esc で中断。パネルの中の Esc はここで受け、キャンバス（開いたカードを閉じる）には渡さない
+        if (event.key !== "Escape" || isComposing(event)) return;
+        event.preventDefault();
+        if (running) void cancelClaude();
+      }}
+    >
+      <PanelResizer />
       <header className="claude-panel__head">
         <div>
           <h2 className="claude-panel__title">Claude</h2>

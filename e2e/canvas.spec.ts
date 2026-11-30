@@ -209,3 +209,11 @@ test("開いたカードの中で書いている途中に外部の更新や並�
   await page.keyboard.type("の続き");
   await expect(field).toHaveValue("書きかけの続き");
 });
+
+test("実験のカードは青、issue のカードは赤のアクセント（上端の線）", async ({ page }) => {
+  await openSample(page);
+  const topColor = (id: string) =>
+    page.locator(`[data-card-id="${id}"]`).evaluate((el) => getComputedStyle(el).borderTopColor);
+  expect(await topColor("0002")).toBe("rgb(47, 95, 179)");
+  expect(await topColor("0004")).toBe("rgb(192, 48, 74)");
+});

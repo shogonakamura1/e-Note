@@ -168,7 +168,7 @@
   display: -webkit-box;
   overflow: hidden;
   padding-bottom: 6px;
-  border-bottom: 1px solid rgb(63 111 216 / 0.45);
+  border-bottom: 1px solid color-mix(in srgb, var(--kind-experiment) 45%, transparent);
   font-family: var(--font-pen);
   font-size: 16px;
   font-weight: 600;
@@ -523,6 +523,34 @@
 .closed-card.is-issue {
   border: 1.5px dashed var(--paper-margin-rule);
   background-color: #eef2ec;
+}
+
+/*
+ * 種別のアクセント：インデックスカードの上端の罫のように、上に細い色の線を 1 本。実験＝青、issue＝赤。
+ * タイトルの下線も同じ色を薄く。全体には塗らない
+ */
+.closed-card {
+  border-top: 3px solid var(--kind-experiment);
+}
+
+.closed-card.is-issue {
+  border-top: 3px solid var(--kind-issue);
+}
+
+.closed-card.is-issue .closed-card__title {
+  border-bottom-color: color-mix(in srgb, var(--kind-issue) 45%, transparent);
+}
+
+.closed-card.is-issue .status-mark {
+  color: var(--kind-issue);
+}
+
+.open-card--experiment {
+  border-top: 3px solid var(--kind-experiment);
+}
+
+.open-card--issue {
+  border-top: 3px solid var(--kind-issue);
 }
 
 .closed-card.is-closed-issue > * {

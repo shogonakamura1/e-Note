@@ -70,11 +70,15 @@ function Guide({ section }: { section: SectionKey }) {
   );
 }
 
+/**
+ * 「書き方の例」を行の先頭に置く。開け閉めしても、打ち始めて目安が出ても、「書き方の例」の位置は動かない
+ * （開くと例は下に広がり、目安はその下に回る）。
+ */
 export function WritingAid({ section, value, metricNames = [] }: WritingAidProps) {
   return (
     <div className="writing-aid">
-      <Checklist section={section} value={value} metricNames={metricNames} />
       <Guide section={section} />
+      <Checklist section={section} value={value} metricNames={metricNames} />
     </div>
   );
 }

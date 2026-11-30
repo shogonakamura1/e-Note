@@ -15,8 +15,31 @@ import { reportError } from "./toastStore";
 
 export type DraftState = "saved" | "discarded";
 
+export const CLAUDE_PANEL_DEFAULT_W = 380;
+export const CLAUDE_PANEL_MIN_W = 300;
+/** パネルを広げても、キャンバスにはこれだけ残す。 */
+export const CANVAS_MIN_W = 420;
+const WIDTH_KEY = "enote.claudePanelWidth";
+
+/** パネルの幅を、最小〜（画面の幅 − キャンバスに残す幅）に収める。 */
+export function clampPanelWidth(width: number, viewportWidth: number): number {
+  const max = Math.max(CLAUDE_PANEL_MIN_W, viewportWidth - CANVAS_MIN_W);
+  return Math.round(Math.min(max, Math.max(CLAUDE_PANEL_MIN_W, width)));
+}
+
+function loadPanelWidth(): number {
+  try {
+    const saved = Number(window.localStorage.getItem(WIDTH_KEY));
+    return Number.isFinite(saved) && saved > 0 ? saved : CLAUDE_PANEL_DEFAULT_W;
+  } catch {
+    return CLAUDE_PANEL_DEFAULT_W;
+  }
+}
+
 interface ClaudeStoreState {
   open: boolean;
+  /** パネルの幅（px）。ドラッグで変えられ、次に開いたときも同じ幅（localStorage）。 */
+  panelWidth: number;
   status: ClaudeStatus | null;
   turns: readonly ClaudeTurn[];
   /** 続けて聞くための会話の id（プロジェクトの root ごと）。 */
@@ -27,6 +50,7 @@ interface ClaudeStoreState {
 
 export const useClaudeStore = create<ClaudeStoreState>(() => ({
   open: false,
+  panelWidth: typeof window === "undefined" ? CLAUDE_PANEL_DEFAULT_W : loadPanelWidth(),
   status: null,
   turns: [],
   sessions: {},
@@ -89,6 +113,18 @@ export function toggleClaudePanel(): void {
 
 export function closeClaudePanel(): void {
   set({ open: false });
+}
+
+/** パネルの幅を変える。`persist` なら次に開いたときのために覚える（ドラッグの途中は覚えない）。 */
+export function setPanelWidth(width: number, persist: boolean): void {
+  const next = clampPanelWidth(width, typeof window === "undefined" ? Number.POSITIVE_INFINITY : window.innerWidth);
+  set({ panelWidth: next });
+  if (!persist) return;
+  try {
+    window.localStorage.setItem(WIDTH_KEY, String(next));
+  } catch {
+    // 覚えられなくても、いまの幅は変わっている（次に開いたときは元の幅）
+  }
 }
 
 interface StartInput {
