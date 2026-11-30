@@ -6,16 +6,52 @@
 
 .claude-panel {
   /* 見出し・（見つからないときの説明）・対象・やり取り（伸びる）・入力欄 の縦並び */
+  position: relative;
   display: flex;
   flex-direction: column;
-  flex: 0 0 var(--claude-panel-w);
-  width: var(--claude-panel-w);
+  /* 幅はつまみで変える。画面が狭くなってもキャンバスに 420px は残す */
+  flex: 0 0 auto;
+  width: min(var(--claude-panel-w), calc(100vw - 420px));
+  min-width: 300px;
   min-height: 0;
   border-left: 1px solid var(--cover-line);
   background: var(--paper);
   color: var(--ink);
   font-family: var(--font-ui);
   box-shadow: -12px 0 28px -20px rgb(0 0 0 / 0.6);
+}
+
+/* 左端のつまみ。ふだんは見えず、ホバー・フォーカスで線が出る */
+.claude-panel__resizer {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.claude-panel__resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 3px;
+  background: transparent;
+  transition: background-color var(--duration-fast) ease-out;
+}
+
+.claude-panel__resizer:hover::after,
+.claude-panel__resizer:focus-visible::after,
+.claude-panel__resizer:active::after {
+  background: var(--status-planned);
+}
+
+.claude-panel__resizer:focus-visible {
+  box-shadow: none;
 }
 
 .claude-panel__head {
@@ -283,7 +319,14 @@
 .claude-composer__row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.claude-composer__keys {
+  flex: 1 1 auto;
+  color: var(--ink-faint);
+  font-size: var(--text-xs);
+  text-align: right;
 }
 
 /* ---- 上部バーのボタン ---- */

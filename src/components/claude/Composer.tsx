@@ -1,6 +1,7 @@
 /**
- * 自由な質問の入力欄。IME を壊さないよう素の textarea で、送るのは ⌘Enter かボタン
- * （変換確定の Enter では送らない。docs/architecture.md 6.7）。
+ * 自由な質問の入力欄。IME を壊さないよう素の textarea。
+ * Enter で聞く・Shift+Enter で改行・Esc で中断（Esc はパネル全体で受ける。ClaudePanel）。
+ * 変換中の Enter・Esc は変換に使うので何もしない（docs/architecture.md 6.7）。
  */
 import { useState } from "react";
 import type { KeyboardEvent } from "react";
@@ -17,7 +18,7 @@ export interface ComposerProps {
   hasConversation: boolean;
 }
 
-function isComposing(event: KeyboardEvent): boolean {
+export function isComposing(event: KeyboardEvent): boolean {
   return event.nativeEvent.isComposing || event.keyCode === 229;
 }
 
@@ -51,7 +52,8 @@ export function Composer({ root, context, running, disabled, hasConversation }: 
         placeholder={context ? `${context.id} やプロジェクトについて聞く（考察の代筆はしません）` : "プロジェクトについて聞く（考察の代筆はしません）"}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !isComposing(event)) {
+          // Enter で聞く・Shift+Enter で改行（変換中の Enter は変換の確定に使うので何もしない）
+          if (event.key === "Enter" && !event.shiftKey && !isComposing(event)) {
             event.preventDefault();
             send();
           }
@@ -65,12 +67,13 @@ export function Composer({ root, context, running, disabled, hasConversation }: 
         ) : (
           <span />
         )}
+        <span className="claude-composer__keys">{running ? "Esc で中断" : "Enter で聞く・Shift+Enter で改行"}</span>
         {running ? (
           <button type="button" className="btn btn--small" onClick={() => void cancelClaude()}>
             中止
           </button>
         ) : (
-          <button type="submit" className="btn btn--primary btn--small" disabled={!canSend} title="⌘Enter でも送れます">
+          <button type="submit" className="btn btn--primary btn--small" disabled={!canSend}>
             聞く
           </button>
         )}

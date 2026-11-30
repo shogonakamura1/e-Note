@@ -58,11 +58,16 @@ test("判断理由のある新しい実験では条件の変更案を作り、�
   await expect(openPage(page, "0005").locator(".slip--config")).toContainText("0.3");
 });
 
-test("自由に質問でき、⌘Enter でも送れる。「新しい会話」でやり取りを片付ける", async ({ page }) => {
+test("Enter で聞き、Shift+Enter で改行する。「新しい会話」でやり取りを片付ける", async ({ page }) => {
   await openPanel(page);
   const input = panel(page).getByLabel("Claude に聞く");
+  await input.fill("0002 と 0003 の");
+  await input.press("Shift+Enter");
+  await input.pressSequentially("条件の違いは？");
+  await expect(input).toHaveValue("0002 と 0003 の\n条件の違いは？");
+  await expect(panel(page).locator(".claude-turn")).toHaveCount(0);
   await input.fill("0002 と 0003 の条件の違いは？");
-  await input.press("Meta+Enter");
+  await input.press("Enter");
   const turn = panel(page).locator(".claude-turn").last();
   await expect(turn).toContainText("0002 と 0003 の条件の違いは？");
   await expect(turn.locator(".claude-turn__answer")).toContainText("開発用モックの答えです");
@@ -90,4 +95,38 @@ test("claude CLI が見つからないときは直し方を出し、頼めない
   await expect(panel(page)).toContainText("claude CLI（Claude Code）が見つかりません");
   await expect(panel(page).getByRole("button", { name: "結果サマリを下書き" })).toBeDisabled();
   await expect(panel(page).getByLabel("Claude に聞く")).toBeDisabled();
+});
+
+test("動いているあいだは Esc で中断でき、開いているカードは閉じない", async ({ page }) => {
+  await selectNode(page, "0002");
+  await openPanel(page);
+  const input = panel(page).getByLabel("Claude に聞く");
+  await input.fill("長い質問");
+  await input.press("Enter");
+  await expect(panel(page).getByRole("button", { name: "中止" })).toBeVisible();
+  await input.press("Escape");
+  await expect(panel(page).locator(".claude-turn").last()).toContainText("中止しました。");
+  await expect(openPage(page, "0002")).toBeVisible();
+});
+
+test("パネルの幅は左端のつまみで変えられ、次に開いたときも同じ幅", async ({ page }) => {
+  await openPanel(page);
+  const before = (await panel(page).boundingBox())!.width;
+  const handle = page.getByRole("separator", { name: /Claude のパネルの幅/ });
+  const box = (await handle.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(box.x - 150, box.y + 200, { steps: 5 });
+  await page.mouse.up();
+  const dragged = (await panel(page).boundingBox())!.width;
+  expect(dragged).toBeGreaterThan(before + 120);
+
+  await handle.focus();
+  await handle.press("ArrowRight");
+  expect((await panel(page).boundingBox())!.width).toBeLessThan(dragged);
+  const kept = (await panel(page).boundingBox())!.width;
+
+  await page.getByRole("button", { name: "Claude", exact: true }).click();
+  await page.getByRole("button", { name: "Claude", exact: true }).click();
+  expect((await panel(page).boundingBox())!.width).toBeCloseTo(kept, 0);
 });

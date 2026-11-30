@@ -91,10 +91,10 @@
 
 .node-header__kind {
   padding: 2px 7px;
-  border: 1px solid var(--paper-rule);
+  border: 1px solid color-mix(in srgb, var(--kind-experiment) 55%, transparent);
   border-radius: 2px;
   background: var(--paper);
-  color: var(--ink-muted);
+  color: var(--kind-experiment);
   font-weight: 600;
 }
 
@@ -876,6 +876,8 @@
 
 .node-header--issue .node-header__kind {
   border-style: dashed;
+  border-color: color-mix(in srgb, var(--kind-issue) 55%, transparent);
+  color: var(--kind-issue);
 }
 
 .node-page--issue.is-closed .node-header .title-input,

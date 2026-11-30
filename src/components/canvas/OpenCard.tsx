@@ -18,7 +18,7 @@ export function OpenCard({ node }: OpenCardProps) {
   if (!snapshot) return null;
   return (
     <div
-      className="open-card nodrag nopan nowheel"
+      className={`open-card open-card--${node.meta.type} nodrag nopan nowheel`}
       role="region"
       aria-label={`開いたカード ${node.id} ${node.meta.title}`}
       data-open-id={node.id}

@@ -3,7 +3,7 @@
  * 書き方の目安と例 ／ 実行のしかた ／ やること ／ 結果表の親との差とばらつきの注意。
  * どれも表示だけで、ゲートやステータスは変えない。
  */
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { dialog, fillCreateForm, openPage, openSample, selectNode } from "./helpers";
 
 const plus = (page: Page, id: string) => page.locator(`[data-add-child="${id}"]`);
@@ -113,4 +113,34 @@ test("差が seed のばらつき以下なら、差があるとは言えない�
   await expect(openPage(page, "0003").locator(".variance-notes")).toContainText(
     "exact_match：0001 との差 +0.005 は、seed のばらつき（std 0.02121）以下です",
   );
+});
+
+/** 位置が落ち着くまで待ってから測る（カードが開く動きの途中で測らない）。 */
+async function settledBox(locator: Locator): Promise<{ x: number; y: number }> {
+  let last = "";
+  for (let i = 0; i < 40; i += 1) {
+    const box = await locator.boundingBox();
+    const key = box ? `${Math.round(box.x)},${Math.round(box.y)}` : "";
+    if (box && key === last) return { x: box.x, y: box.y };
+    last = key;
+    await locator.page().waitForTimeout(50);
+  }
+  throw new Error("位置が落ち着きませんでした");
+}
+
+test("「書き方の例」は開いても閉じても同じ場所にある", async ({ page }) => {
+  await selectNode(page, "0003");
+  // 目安（✓ の一覧）が出ている予測の欄で確かめる。以前は開くと目安の右から次の行の左へ移っていた
+  await expect(openPage(page, "0003").locator(".writing-check")).not.toHaveCount(0);
+  const summary = openPage(page, "0003").locator(".writing-guide--prediction .writing-guide__summary");
+  const closed = await settledBox(summary);
+  await summary.click();
+  await expect(openPage(page, "0003").locator(".writing-guide--prediction .writing-guide__body")).toBeVisible();
+  const opened = await settledBox(summary);
+  expect(opened.x).toBeCloseTo(closed.x, 0);
+  expect(opened.y).toBeCloseTo(closed.y, 0);
+  await summary.click();
+  const reclosed = await settledBox(summary);
+  expect(reclosed.x).toBeCloseTo(closed.x, 0);
+  expect(reclosed.y).toBeCloseTo(closed.y, 0);
 });

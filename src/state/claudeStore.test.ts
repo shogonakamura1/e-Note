@@ -33,7 +33,19 @@ vi.mock("../lib/api", () => ({
   },
 }));
 
-const { askClaude, draftConfig, draftContent, draftSummary, newConversation, saveDraft, useClaudeStore } = await import("./claudeStore");
+const {
+  CANVAS_MIN_W,
+  CLAUDE_PANEL_MIN_W,
+  askClaude,
+  clampPanelWidth,
+  draftConfig,
+  draftContent,
+  draftSummary,
+  newConversation,
+  saveDraft,
+  setPanelWidth,
+  useClaudeStore,
+} = await import("./claudeStore");
 
 const emit = (runId: string, event: ClaudeEventPayload["event"]) => fake.handler?.({ runId, event });
 const SESSION = "3fdff685-307a-405f-987c-851deeea9fa8";
@@ -99,6 +111,34 @@ describe("自由な質問", () => {
     newConversation("/p");
     expect(useClaudeStore.getState().sessions).toEqual({ "/q": SESSION });
     expect(useClaudeStore.getState().turns).toEqual([]);
+  });
+});
+
+describe("パネルの幅", () => {
+  it("最小の幅と、キャンバスに残す幅の間に収める", () => {
+    expect(clampPanelWidth(100, 1440)).toBe(CLAUDE_PANEL_MIN_W);
+    expect(clampPanelWidth(500, 1440)).toBe(500);
+    expect(clampPanelWidth(5000, 1440)).toBe(1440 - CANVAS_MIN_W);
+    // 画面がとても狭くても最小の幅は保つ
+    expect(clampPanelWidth(500, 600)).toBe(CLAUDE_PANEL_MIN_W);
+  });
+
+  it("覚えるのは指を離したときだけ", () => {
+    // Node の組み込み localStorage が jsdom のものを覆うことがあるので、素直な実装に差し替える（projectStore.test と同じ）
+    const data = new Map<string, string>();
+    Object.defineProperty(window, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (k: string) => data.get(k) ?? null,
+        setItem: (k: string, v: string) => void data.set(k, v),
+        removeItem: (k: string) => void data.delete(k),
+      },
+    });
+    setPanelWidth(520, false);
+    expect(useClaudeStore.getState().panelWidth).toBe(520);
+    expect(window.localStorage.getItem("enote.claudePanelWidth")).toBeNull();
+    setPanelWidth(540, true);
+    expect(window.localStorage.getItem("enote.claudePanelWidth")).toBe("540");
   });
 });
 
