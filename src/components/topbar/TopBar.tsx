@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { useProjectDerived } from "../../hooks/useProjectDerived";
 import { useProjectStore } from "../../state/projectStore";
+import { ClaudeButton } from "./ClaudeButton";
 import { DebtButton } from "./DebtButton";
 import { ExperimentsMdButton } from "./ExperimentsMdButton";
 import { ExportDialog } from "./ExportDialog";
@@ -37,6 +38,8 @@ export function TopBar() {
           書き出す
         </button>
         <ExperimentsMdButton root={snapshot.root} state={snapshot.experimentsMd} />
+        <span className="topbar__divider" aria-hidden="true" data-tauri-drag-region />
+        <ClaudeButton />
       </div>
       {exporting && targetId ? <ExportDialog snapshot={snapshot} targetId={targetId} onClose={() => setExporting(false)} /> : null}
     </header>

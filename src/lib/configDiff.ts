@@ -157,8 +157,37 @@ function pairSegments(
   return { removed, added };
 }
 
+export type FoldedLine = DiffLine | { kind: "folded"; count: number };
+
+/**
+ * 行 diff のうち、変わった行の前後 `context` 行だけを残し、ほかの変わらない行は「N 行」に畳む。
+ * 畳むのは 2 行以上続くときだけ（1 行なら見せたほうが短い）。
+ */
+export function foldUnchangedLines(lines: readonly DiffLine[], context: number): FoldedLine[] {
+  const near = lines.map((_, i) =>
+    lines.slice(Math.max(0, i - context), i + context + 1).some((l) => l.kind !== "context"),
+  );
+  const result: FoldedLine[] = [];
+  let run: DiffLine[] = [];
+  const flush = () => {
+    if (run.length >= 2) result.push({ kind: "folded", count: run.length });
+    else result.push(...run);
+    run = [];
+  };
+  lines.forEach((line, i) => {
+    if (near[i]) {
+      flush();
+      result.push(line);
+    } else {
+      run.push(line);
+    }
+  });
+  flush();
+  return result;
+}
+
 /** 削除行と追加行が同数で隣り合うときだけ、対応する行同士に文字単位の差分を付ける。 */
-function buildLineDiff(oldText: string, newText: string): DiffLine[] {
+export function buildLineDiff(oldText: string, newText: string): DiffLine[] {
   const parts = diffLines(oldText, newText);
   const result: DiffLine[] = [];
   for (let index = 0; index < parts.length; index += 1) {

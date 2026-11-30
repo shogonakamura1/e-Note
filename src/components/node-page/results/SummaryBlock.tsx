@@ -3,11 +3,9 @@
  * リンクはクリックしても遷移しない・外部の画像は読み込まない（WebView が外へ飛ぶと戻れないため）。
  */
 import { useState } from "react";
-import type { ComponentPropsWithoutRef } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { useDraftField } from "../../../hooks/useDraftField";
 import { AutoTextarea } from "../../ui/AutoTextarea";
+import { InertMarkdown } from "../../ui/InertMarkdown";
 import { ConflictNotice } from "../ConflictNotice";
 import { useStashTarget } from "../nodePageContext";
 import { OrphanNotes } from "../OrphanNotes";
@@ -17,23 +15,6 @@ export interface SummaryBlockProps {
   onSave: (content: string) => Promise<void>;
 }
 
-function InertLink({ href, children }: ComponentPropsWithoutRef<"a">) {
-  return (
-    <span className="md-link" title={href ? `リンク先（アプリ内では開きません）：${href}` : undefined}>
-      {children}
-    </span>
-  );
-}
-
-function InertImage({ alt, src }: ComponentPropsWithoutRef<"img">) {
-  return (
-    <span className="md-image" title={typeof src === "string" ? src : undefined}>
-      画像：{alt || "（説明なし）"}
-    </span>
-  );
-}
-
-const MARKDOWN_COMPONENTS: Components = { a: InertLink, img: InertImage };
 
 interface SummaryEditorProps {
   summary: string;
@@ -97,11 +78,7 @@ export function SummaryBlock({ summary, onSave }: SummaryBlockProps) {
       ) : summary === null || summary.trim() === "" ? (
         <p className="slip__empty">summary.md はまだありません。結果の要約（事実のみ）は AI に書かせても構いません。</p>
       ) : (
-        <div className="markdown">
-          <ReactMarkdown remarkPlugins={[remarkGfm]} components={MARKDOWN_COMPONENTS}>
-            {summary}
-          </ReactMarkdown>
-        </div>
+        <InertMarkdown>{summary}</InertMarkdown>
       )}
       <OrphanNotes field="summary.md" />
     </div>

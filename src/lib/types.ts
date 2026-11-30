@@ -251,6 +251,61 @@ export type IssueStatePatch =
   | { status: "closed"; reason: IssueCloseReason }
   | { status: "open" };
 
+/*
+ * ---- Claude 連携（サブスクの claude CLI を子プロセスで起動する。docs/architecture.md 3.7） ----
+ *
+ * Claude に渡す道具は読むだけ（Read / Glob / Grep）。ファイルに書くのはアプリで、
+ * 書き先は summary.md と config.yaml だけ、それも人が保存を押したときだけ。
+ * 問い・予測・予測とのズレ・考察・判断理由は人間の欄で、Claude には書かせない。
+ */
+
+/**
+ * 頼む種類。
+ * - ask: 自由な質問（会話を続けられる）
+ * - summary: 結果サマリ（summary.md）の下書き
+ * - config: 判断理由に沿った config.yaml の変更案
+ */
+export type ClaudeMode = "ask" | "summary" | "config";
+
+export interface ClaudeStatus {
+  /** claude CLI が見つかった。 */
+  available: boolean;
+  /** 見つかった場所（表示用）。 */
+  path: string | null;
+  /** 見つからなかったときの説明と直し方。 */
+  message: string | null;
+}
+
+export interface ClaudeRequest {
+  /** 画面が決める実行の id（`^[A-Za-z0-9-]{1,64}$`）。イベントはこの id で届く。 */
+  runId: string;
+  mode: ClaudeMode;
+  /** Claude に送る本文（画面で組み立てる。src/lib/claudePrompts.ts）。 */
+  prompt: string;
+  /** ask のみ：続けて聞くときの会話の id（UUID）。null なら新しい会話。 */
+  resumeSessionId: string | null;
+}
+
+/**
+ * 実行中に届く出来事。
+ * - started: 起動した（会話の id）
+ * - text: 本文の差分（少しずつ届く）
+ * - tool: Claude が読んだもの（ファイル・検索）。detail はプロジェクトからの相対パスなど
+ * - done: 終わった。text は最後の答えの全文（下書きにはこれを使う）
+ * - failed: 失敗・中止。message は画面にそのまま出せる日本語
+ */
+export type ClaudeEvent =
+  | { kind: "started"; sessionId: string; model: string | null }
+  | { kind: "text"; text: string }
+  | { kind: "tool"; name: string; detail: string }
+  | { kind: "done"; text: string; sessionId: string | null }
+  | { kind: "failed"; message: string };
+
+export interface ClaudeEventPayload {
+  runId: string;
+  event: ClaudeEvent;
+}
+
 export type BackendErrorCode =
   | "no_project"
   | "not_found"
@@ -261,7 +316,9 @@ export type BackendErrorCode =
   | "project_changed"
   | "already_exists"
   | "parse"
-  | "io";
+  | "io"
+  /** Claude がすでに動いている（同時に 1 つだけ）。 */
+  | "busy";
 
 /** コマンドが失敗したときに reject される値。message は画面にそのまま出せる日本語。 */
 export interface BackendError {

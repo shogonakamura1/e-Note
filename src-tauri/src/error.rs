@@ -17,6 +17,8 @@ pub enum ErrorCode {
     Parse,
     Io,
     ProjectChanged,
+    /// Claude がすでに動いている（同時に 1 つだけ）。
+    Busy,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, thiserror::Error)]

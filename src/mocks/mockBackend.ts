@@ -18,6 +18,7 @@ import { DEFAULT_TEMPLATE, SAMPLE_NAME, SAMPLE_ROOT, loadSampleNodes, loadSample
 import { createNodeOp, fail, findNode, parseConfig, replaceNode, saveConfigOp, saveSectionOp, updateMetaOp } from "./mockOps";
 import { applyCloses, gateOf, hasResults, nowRfc3339, predictionStateOf, reconcileNode } from "./mockReconcile";
 import { installMockControls } from "./mockControls";
+import { createMockClaude } from "./mockClaude";
 
 export interface MockProject {
   root: string;
@@ -158,7 +159,8 @@ export function createMockBackend(): Backend {
   const updateNode = (nodeId: string, f: (node: MockNode, all: MockNode[]) => MockNode) =>
     commit((p) => ({ ...p, nodes: replaceNode(p.nodes, f(findNode(p.nodes, nodeId), p.nodes)) }));
 
-  installMockControls(store, { emit, commit, initialRecent, loadProject });
+  const claude = createMockClaude({ project: () => store.project });
+  installMockControls(store, { emit, commit, initialRecent, loadProject, setClaudeAvailable: claude.setAvailable });
 
   return {
     async pickProjectFolder() {
@@ -256,6 +258,10 @@ export function createMockBackend(): Backend {
         if (store.exitHandler === handler) store.exitHandler = null;
       };
     },
+    claudeStatus: () => claude.claudeStatus(),
+    claudeStart: (root, request) => claude.claudeStart(root, request),
+    claudeCancel: (runId) => claude.claudeCancel(runId),
+    onClaudeEvent: (handler) => claude.onClaudeEvent(handler),
   };
 }
 
