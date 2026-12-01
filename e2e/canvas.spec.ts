@@ -122,6 +122,18 @@ test("開いたカードの中でスクロールしても、文字を選択す�
   expect(await viewportTransform(page)).toBe(before);
 });
 
+test("キャンバスの空き所でホイールを回すと（Ctrl なしで）拡大縮小する", async ({ page }) => {
+  const scale = async () => Number((await viewportTransform(page)).match(/scale\(([\d.]+)\)/)?.[1]);
+  const p = await emptyPoint(page);
+  await page.mouse.move(p.x, p.y);
+  const before = await scale();
+  await page.mouse.wheel(0, -300);
+  await expect.poll(scale).toBeGreaterThan(before);
+  const zoomedIn = await scale();
+  await page.mouse.wheel(0, 300);
+  await expect.poll(scale).toBeLessThan(zoomedIn);
+});
+
 test("入力欄で Backspace / Delete を押してもカードは消えず、打った文字だけが消える", async ({ page }) => {
   await selectNode(page, "0003");
   const field = page.locator("#field-question");

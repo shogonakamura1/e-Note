@@ -1,6 +1,6 @@
 /**
  * キャンバス（表紙の色）。カードを木の形に自動で並べる（layoutCanvas）。ドラッグ・接続はしない。
- * パン：スクロール／ドラッグ。ズーム：ピンチ（0.4〜1.2 倍）。docs/architecture.md 6.4。
+ * パン：ドラッグ。ズーム：ホイール（Ctrl なし）／ピンチ（0.4〜1.2 倍）。docs/architecture.md 6.4。
  *
  * 開いたカードの中の操作を奪わないよう、React Flow のキー操作（削除・選択・パン/ズームの起動キー）は切る。
  */
@@ -176,9 +176,9 @@ function CanvasFlow() {
           panActivationKeyCode={null}
           zoomActivationKeyCode={null}
           disableKeyboardA11y
-          panOnScroll
+          panOnScroll={false}
           panOnDrag
-          zoomOnScroll={false}
+          zoomOnScroll
           zoomOnPinch
           zoomOnDoubleClick={false}
           minZoom={0.4}
