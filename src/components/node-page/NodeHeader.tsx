@@ -28,7 +28,7 @@ export function NodeHeader({ node, saveMeta }: NodeHeaderProps) {
           type="button"
           className="btn btn--quiet"
           disabled={preparing}
-          title="思いついたことを書き留める。ゲートなし、このカードは開いたまま"
+          title="思いついたことを書き留める"
           onClick={() => void startWriteIssue(node.id)}
         >
           issue を書く

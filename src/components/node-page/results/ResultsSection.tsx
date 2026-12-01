@@ -71,11 +71,6 @@ export function ResultsRow({ node, base, onSaveSummary, runGuide }: ResultsSecti
           <Figures nodeId={node.id} figures={node.figures} />
         </div>
       ) : null}
-      {!hasAnything ? (
-        <p className="page-row__quiet">
-          実験を回したら、run ごとに <code>{"{\"metrics\": {...}}"}</code> 形式の metrics.json を置いてください。図は figures/ に png で。
-        </p>
-      ) : null}
       {node.hasResults ? null : runGuide}
     </PageRow>
   );

@@ -62,7 +62,7 @@ export function ExportDialog({ snapshot, targetId, onClose }: ExportDialogProps)
 
   return (
     <Modal title={`${targetId} までを書き出す`} eyebrow={target?.meta.title} tone={reminders.length > 0 ? "brake" : "plain"} onClose={onClose}>
-      <p className="export__lead">ルートから {targetId} までの判断過程を Markdown にします。空欄は「（未記入）」と書き出されます。</p>
+      <p className="export__lead">ルートから {targetId} までの判断過程を Markdown にします。</p>
       <ol className="export-path" aria-label="書き出す経路">
         {pathIds.map((id) => {
           const node = byId.get(id);
@@ -81,10 +81,10 @@ export function ExportDialog({ snapshot, targetId, onClose }: ExportDialogProps)
       </ol>
       {reminders.length > 0 ? (
         <p className="export__warn" role="alert">
-          {reminders.length} 件のノードで考察が空のままです。発表で「何がわかったか」を聞かれたら答えられますか。選ぶとそのノードへ移ります。
+          {reminders.length} 件のノードで考察が空です。
         </p>
       ) : (
-        <p className="export__ok">経路上のノードは、予測とのズレと考察まで書かれています。</p>
+        <p className="export__ok">空欄はありません。</p>
       )}
       <div className="modal__actions">
         <button type="button" className="btn btn--quiet" onClick={onClose}>

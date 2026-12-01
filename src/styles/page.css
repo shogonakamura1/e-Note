@@ -125,6 +125,9 @@
   font-size: var(--text-title);
   font-weight: 600;
   line-height: 1.35;
+  resize: none;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .title-input:hover {
@@ -677,12 +680,6 @@
   font-family: var(--font-pen);
   font-size: var(--text-lg);
   font-weight: 600;
-}
-
-.empty-page__text {
-  color: var(--ink-muted);
-  font-size: var(--text-sm);
-  line-height: 1.8;
 }
 
 /* ---- 狭い幅 ---- */

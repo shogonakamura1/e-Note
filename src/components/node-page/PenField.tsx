@@ -42,7 +42,7 @@ function LateInput({ text }: LateInputProps) {
   return (
     <div className="late-input" role="note" aria-label="ロックに間に合わなかった入力">
       <p className="late-input__label">
-        ロックに間に合わなかった入力（保存されていません。残したいときは選択してコピーし、予測とのズレや考察に写してください）
+        ロックに間に合わなかった入力（保存されていません）
       </p>
       <p className="late-input__text">{text}</p>
     </div>

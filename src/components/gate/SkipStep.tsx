@@ -13,9 +13,9 @@ export interface SkipStepProps {
   onDecide: (skip: ParentSkipInput) => void;
 }
 
-const TRIGGERS: ReadonlyArray<{ value: Phase1SkipTriggerType; label: string; note: string }> = [
-  { value: "next_child", label: "次に子ノードを作るとき、もう一度聞く", note: "このノードの下にもう 1 つ作ろうとしたら、またこの確認が出ます" },
-  { value: "presentation", label: "書き出し（発表準備）のときまで聞かない", note: "書き出す前の確認に、空欄として赤で並びます" },
+const TRIGGERS: ReadonlyArray<{ value: Phase1SkipTriggerType; label: string }> = [
+  { value: "next_child", label: "次に子ノードを作るとき、もう一度聞く" },
+  { value: "presentation", label: "書き出し（発表準備）のときまで聞かない" },
 ];
 
 export function SkipStep({ parentId, initial, onBack, onDecide }: SkipStepProps) {
@@ -46,7 +46,7 @@ export function SkipStep({ parentId, initial, onBack, onDecide }: SkipStepProps)
         placeholder="例：兄弟ノードの結果と並べてから考察したい"
         onChange={(e) => setReason(e.target.value)}
       />
-      {tried && !reasonOk ? <p className="field-error">理由を書いてください。あとで読み返すのは自分です。</p> : null}
+      {tried && !reasonOk ? <p className="field-error">理由を書いてください。</p> : null}
       <fieldset className="trigger-choice" aria-invalid={tried && trigger === null}>
         <legend className="field-label">いつもう一度知らせるか</legend>
         {TRIGGERS.map((t) => (
@@ -54,13 +54,11 @@ export function SkipStep({ parentId, initial, onBack, onDecide }: SkipStepProps)
             <input type="radio" name="skip-trigger" value={t.value} checked={trigger === t.value} onChange={() => setTrigger(t.value)} />
             <span className="trigger-choice__text">
               <span className="trigger-choice__label">{t.label}</span>
-              <span className="trigger-choice__note">{t.note}</span>
             </span>
           </label>
         ))}
       </fieldset>
       {tried && trigger === null ? <p className="field-error">どちらかを選んでください。</p> : null}
-      <p className="skip-form__note">スキップは、このあと子ノードを作ったときに {parentId} へ記録されます。作るのをやめたら記録されません。</p>
       <div className="modal__actions">
         <button type="button" className="btn btn--quiet" onClick={onBack}>
           戻る

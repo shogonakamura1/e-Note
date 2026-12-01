@@ -148,7 +148,7 @@ export function CreateForm({ parent, carrier, parentSkip, submitting, rootLabel 
         onKeyDown={onEnter}
       />
       <ErrorText message={shown("slug")} />
-      {!shown("slug") && slugHint ? <p className="field-help">日本語だけのタイトルからは作れないので、英小文字で付けてください。</p> : null}
+      {!shown("slug") && slugHint ? <p className="field-help">英小文字で付けてください。</p> : null}
 
       <label className="field-label" htmlFor={ids.rationale}>
         {rationaleLabel(parent)}
@@ -173,7 +173,7 @@ export function CreateForm({ parent, carrier, parentSkip, submitting, rootLabel 
 
       <p className="create-form__note">
         {carrier
-          ? `${carrier.id} の config.yaml をコピーします。変えたいキーだけ、作ったあとに書き換えてください。`
+          ? `${carrier.id} の config.yaml をコピーします。`
           : "推奨カテゴリの雛形で config.yaml を作ります。"}
       </p>
       <div className="modal__actions">

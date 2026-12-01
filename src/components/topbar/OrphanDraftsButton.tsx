@@ -67,7 +67,7 @@ export function OrphanDraftsButton() {
     >
       {(close) => (
         <>
-          <p className="menu__heading">ファイルに入らなかった入力。アプリを閉じると消えます。必要なものはコピーして書き直してください。</p>
+          <p className="menu__heading">アプリを閉じると消えます</p>
           <ul className="orphan-list">
             {drafts.map((d) => (
               <DraftItem key={d.key} draft={d} title={titleOf(d)} close={close} />

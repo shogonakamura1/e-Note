@@ -53,7 +53,7 @@ export function NextRow({ node, tree }: NextRowProps) {
           issue を書く
         </button>
         <span className="next-actions__note">
-          {node.gate === "required" ? "このノードの考察がまだなので、実験を作る前に確認が入ります（issue はいつでも書けます）" : null}
+          {node.gate === "required" ? "このノードの考察がまだなので、実験を作る前に確認が入ります" : null}
         </span>
       </div>
     </PageRow>

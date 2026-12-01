@@ -103,7 +103,7 @@ test("結果表に比較相手との差と、run が少ないことの注意が�
   await expect(deltaRow).toContainText("+17.5");
   const notes = openPage(page, "0002").locator(".variance-notes");
   await expect(notes).toContainText("run が 2 つ");
-  await expect(notes).not.toContainText("差があるとは言えません");
+  await expect(notes).not.toContainText("差とは言えない");
 });
 
 test("差が seed のばらつき以下なら、差があるとは言えないと知らせる", async ({ page }) => {
@@ -111,7 +111,7 @@ test("差が seed のばらつき以下なら、差があるとは言えない�
   await selectNode(page, "0003");
   await expect(openPage(page, "0003").locator(".runs-table tfoot")).toContainText("ばらつき内");
   await expect(openPage(page, "0003").locator(".variance-notes")).toContainText(
-    "exact_match：0001 との差 +0.005 は、seed のばらつき（std 0.02121）以下です",
+    "exact_match：0001 との差 +0.005 は std 0.02121 以内（差とは言えない）",
   );
 });
 

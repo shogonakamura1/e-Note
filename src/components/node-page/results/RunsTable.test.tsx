@@ -26,7 +26,7 @@ describe("RunsTable のばらつきの注意", () => {
       />,
     );
     expect(screen.getByRole("rowheader", { name: "0001 との差" })).toBeInTheDocument();
-    expect(notes()).toHaveTextContent("acc：0001 との差 +0.005 は、seed のばらつき");
+    expect(notes()).toHaveTextContent("acc：0001 との差 +0.005 は std");
     expect(notes()).not.toHaveTextContent("run が");
   });
 });

@@ -163,18 +163,15 @@
   margin-left: auto;
 }
 
-/* タイトルの下に、インデックスカードの見出し罫（インクの青。朱は使わない） */
+/* タイトルの下に、インデックスカードの見出し罫（インクの青。朱は使わない）。長いタイトルも切らずに折り返す */
 .closed-card__title {
-  display: -webkit-box;
-  overflow: hidden;
+  overflow-wrap: anywhere;
   padding-bottom: 6px;
   border-bottom: 1px solid color-mix(in srgb, var(--kind-experiment) 45%, transparent);
   font-family: var(--font-pen);
   font-size: 16px;
   font-weight: 600;
   line-height: 1.45;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
 }
 
 .closed-card__conditions {

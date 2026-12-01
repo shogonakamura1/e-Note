@@ -20,9 +20,6 @@ export function GateStep({ parent, debtCount, onWrite, onSkip }: GateStepProps) 
   const skip = parent.meta.skip;
   return (
     <div className="gate">
-      <p className="gate__lead">
-        {parent.id}「{parent.meta.title}」から何がわかったかを書かないまま、次の実験に進もうとしています。
-      </p>
       <ul className="gate__checklist" aria-label="まだ書かれていない欄">
         <li className={missingGap ? "is-missing" : "is-done"}>
           <span className="gate__box" aria-hidden="true" />
@@ -35,7 +32,7 @@ export function GateStep({ parent, debtCount, onWrite, onSkip }: GateStepProps) 
       </ul>
       {!parent.hasResults ? (
         <p className="gate__note">
-          {parent.id} にはまだ結果が入っていません。結果を見ずに次を決めると、何がわかって次に進んだのかが残りません。
+          {parent.id} にはまだ結果が入っていません。
         </p>
       ) : null}
       {skip ? (

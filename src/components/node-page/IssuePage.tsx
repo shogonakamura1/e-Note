@@ -63,7 +63,7 @@ interface SpawnedListProps {
 }
 
 function SpawnedList({ experiments, issueId }: SpawnedListProps) {
-  if (experiments.length === 0) return <p className="page-row__quiet">まだ実験はありません。この issue から実験を作ると、ここに並びます。</p>;
+  if (experiments.length === 0) return <p className="page-row__quiet">まだ実験はありません。</p>;
   return (
     <ol className="spawned-list">
       {experiments.map((e) => (
@@ -101,16 +101,14 @@ export function IssuePage({ node, parent, tree, saveMeta, saveBody }: IssuePageP
           placeholder="やりたいこと・疑問。なぜそう思ったか。"
         />
       </PageRow>
-      <PageRow label="思いついた所" voice="tool">
-        {parent ? (
+      {parent ? (
+        <PageRow label="思いついた所" voice="tool">
           <button type="button" className="next-list__link" onClick={() => void openCard(parent.id)}>
             <span className="next-list__id">{parent.id}</span>
             <span className="next-list__title">{parent.meta.title}</span>
           </button>
-        ) : (
-          <p className="page-row__quiet">どの実験にも属さない issue です。</p>
-        )}
-      </PageRow>
+        </PageRow>
+      ) : null}
       <PageRow label="生やした実験" voice="tool" className="page-row--next">
         <SpawnedList experiments={experiments} issueId={node.id} />
         <div className="next-actions">
@@ -132,11 +130,6 @@ export function IssuePage({ node, parent, tree, saveMeta, saveBody }: IssuePageP
             </button>
           )}
         </div>
-        {parent && parent.meta.type === "experiment" && parent.gate === "required" ? (
-          <p className="next-actions__note">
-            実験を作るときは、{parent.id} の考察を確かめます（issue を書いた実験のゲート）。
-          </p>
-        ) : null}
       </PageRow>
     </article>
   );
