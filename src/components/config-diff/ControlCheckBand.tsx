@@ -23,7 +23,7 @@ export function ControlCheckBand({ diff, reason, onSave }: ControlCheckBandProps
           <>変更キー {n} 個で進める理由</>
         ) : (
           <>
-            変更キーが {n} 個あります。1 つずつ変えないと、どれが効いたか切り分けられません。
+            変更キーが {n} 個あります。
             {diff.envChangeCount > 0 ? <span className="control-band__env">うち {diff.envChangeCount} 個は環境の差分です。</span> : null}
           </>
         )}

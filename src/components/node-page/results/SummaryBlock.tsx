@@ -76,7 +76,7 @@ export function SummaryBlock({ summary, onSave }: SummaryBlockProps) {
       {editing ? (
         <SummaryEditor summary={summary ?? ""} onSave={onSave} onClose={() => setEditing(false)} />
       ) : summary === null || summary.trim() === "" ? (
-        <p className="slip__empty">summary.md はまだありません。結果の要約（事実のみ）は AI に書かせても構いません。</p>
+        <p className="slip__empty">summary.md はまだありません。</p>
       ) : (
         <InertMarkdown>{summary}</InertMarkdown>
       )}

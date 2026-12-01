@@ -70,13 +70,6 @@
   letter-spacing: 0.01em;
 }
 
-.claude-panel__sub {
-  margin: 2px 0 0;
-  color: var(--ink-faint);
-  font-size: var(--text-xs);
-  line-height: var(--leading-ui);
-}
-
 .claude-panel__unavailable {
   display: grid;
   gap: var(--space-2);
@@ -100,11 +93,9 @@
 
 .claude-target__line {
   margin: 0;
-  overflow: hidden;
   font-size: var(--text-sm);
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .claude-target__id {

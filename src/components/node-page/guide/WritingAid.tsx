@@ -59,10 +59,7 @@ function Guide({ section }: { section: SectionKey }) {
           </div>
           <div className="writing-guide__example is-weak">
             <dt>弱い例</dt>
-            <dd>
-              {guide.weak}
-              <span className="writing-guide__why">{guide.weakWhy}</span>
-            </dd>
+            <dd>{guide.weak}</dd>
           </div>
         </dl>
       </div>

@@ -30,11 +30,11 @@ interface ActionAvailability {
 
 /** ボタンが使えない理由（使えるなら null）。 */
 function availability(node: ExperimentNode): ActionAvailability {
-  const summary = node.hasResults ? null : "結果（runs/ の metrics.json）が入ると使えます";
+  const summary = node.hasResults ? null : "結果が入ると使えます";
   const config = node.hasResults
-    ? "結果が入ったあとは条件を変えません（新しい子ノードを作ってください）"
+    ? "結果が入ったあとは変えられません"
     : (node.meta.rationale ?? "").trim() === ""
-      ? "判断理由（親からの判断）を書くと、それに沿った変更案を作れます"
+      ? "先に判断理由を書いてください"
       : node.configRaw === null
         ? "config.yaml がありません"
         : null;
@@ -145,7 +145,6 @@ export function ClaudePanel() {
       <header className="claude-panel__head">
         <div>
           <h2 className="claude-panel__title">Claude</h2>
-          <p className="claude-panel__sub">サブスクの Claude Code で動きます。ファイルは読むだけで、保存はあなたが押したときだけ</p>
         </div>
         <button type="button" className="btn btn--quiet btn--small" onClick={closeClaudePanel}>
           閉じる
@@ -156,7 +155,7 @@ export function ClaudePanel() {
       <ol className="claude-transcript" ref={listRef} aria-label="Claude とのやり取り">
         {turns.length === 0 ? (
           <li className="claude-transcript__empty">
-            結果の数字の確認や、条件の違いの整理などを聞けます。問い・予測・考察はあなたが書く欄なので、Claude は代わりに書きません。
+            結果の数字や条件の違いについて聞けます。
           </li>
         ) : (
           turns.map((turn) => (

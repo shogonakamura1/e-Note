@@ -13,10 +13,6 @@ function EmptyProject() {
     <div className="empty-canvas">
       <div className="empty-page">
         <p className="empty-page__title">このプロジェクトにはまだノードがありません</p>
-        <p className="empty-page__text">
-          最初の実験（ルート）を作ると、<code>nodes/0001-…/</code> と config.yaml の雛形ができます。
-          何を確かめたいのか、なぜそこから始めるのかを書いてから始めましょう。
-        </p>
         <button type="button" className="btn btn--primary" disabled={preparing} onClick={() => void startCreateExperiment(null)}>
           最初のノードを作る
         </button>

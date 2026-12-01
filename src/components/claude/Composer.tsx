@@ -49,7 +49,7 @@ export function Composer({ root, context, running, disabled, hasConversation }: 
         value={text}
         minRows={2}
         disabled={disabled}
-        placeholder={context ? `${context.id} やプロジェクトについて聞く（考察の代筆はしません）` : "プロジェクトについて聞く（考察の代筆はしません）"}
+        placeholder={context ? `${context.id} について聞く` : "プロジェクトについて聞く"}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
           // Enter で聞く・Shift+Enter で改行（変換中の Enter は変換の確定に使うので何もしない）

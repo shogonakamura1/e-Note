@@ -51,12 +51,11 @@ function useSavers(root: string, nodeId: string) {
 interface SectionRowProps {
   node: ExperimentNode;
   section: Exclude<SectionKey, "prediction">;
-  placeholder: string;
   onSave: (value: string) => Promise<void>;
   note?: string;
 }
 
-function SectionRow({ node, section, placeholder, onSave, note }: SectionRowProps) {
+function SectionRow({ node, section, onSave, note }: SectionRowProps) {
   return (
     <PageRow label={SECTION_LABELS[section]} voice="pen" note={note} htmlFor={sectionFieldId(section)}>
       <PenField
@@ -64,7 +63,6 @@ function SectionRow({ node, section, placeholder, onSave, note }: SectionRowProp
         label={SECTION_LABELS[section]}
         remote={node.sections[section]}
         onSave={onSave}
-        placeholder={placeholder}
         below={(value) => <WritingAid section={section} value={value} />}
       />
     </PageRow>
@@ -119,7 +117,7 @@ function ExperimentPage({ snapshot, node, save }: ExperimentPageProps) {
       {issue ? <FromIssueRow node={node} issue={issue} saveMeta={save.meta} /> : null}
       <RationaleRow node={node} parent={parent} isOrphan={treeNode?.isOrphan ?? false} onSave={(v) => save.meta({ rationale: v })} />
       <SkipBand node={node} />
-      <SectionRow node={node} section="question" onSave={save.section("question")} placeholder="この実験で何を確かめるか。1 文で。" />
+      <SectionRow node={node} section="question" onSave={save.section("question")} />
       <PredictionRow node={node} onSave={save.section("prediction")} metricNames={metricNames} />
       <ConfigRow
         node={node}
@@ -152,14 +150,12 @@ function ExperimentPage({ snapshot, node, save }: ExperimentPageProps) {
         section="gap"
         onSave={save.section("gap")}
         note={hasAfter ? undefined : "結果が入ってから"}
-        placeholder="当たった／外れた／部分的。どこが予測と違ったか。"
       />
       <SectionRow
         node={node}
         section="discussion"
         onSave={save.section("discussion")}
         note={hasAfter ? undefined : "結果が入ってから"}
-        placeholder="なぜそうなったと考えるか。次に何を切り分けたいか。"
       />
       <NextRow node={node} tree={tree} />
     </article>

@@ -124,16 +124,10 @@
 
 /* ---- ゲート ---- */
 
-.gate__lead {
-  color: var(--ink);
-  font-size: var(--text-base);
-  line-height: 1.75;
-}
-
 .gate__checklist {
   display: grid;
   gap: 8px;
-  margin: 16px 0 14px;
+  margin: 0 0 14px;
   padding: 14px 16px;
   border: 1px solid var(--paper-rule);
   border-radius: var(--radius-slip);
@@ -197,7 +191,6 @@
   margin-top: var(--space-5);
 }
 
-.skip-form__note,
 .create-form__note,
 .create-form__skip {
   margin-top: 14px;
@@ -366,8 +359,4 @@
   font-size: var(--text-sm);
   line-height: 1.7;
   white-space: pre-wrap;
-}
-
-.issue-form__lead {
-  margin: 0 0 14px;
 }

@@ -4,7 +4,6 @@
  */
 import { useId, useState } from "react";
 import { isValidSlug, suggestSlug } from "../../lib/slug";
-import type { ExperimentNode } from "../../lib/types";
 import { AutoTextarea } from "../ui/AutoTextarea";
 
 export interface IssueFormValues {
@@ -14,8 +13,6 @@ export interface IssueFormValues {
 }
 
 export interface IssueFormProps {
-  /** 思いついた実験。null ならどの実験にも属さない issue。 */
-  parent: ExperimentNode | null;
   submitting: boolean;
   onCancel: () => void;
   onSubmit: (values: IssueFormValues) => void;
@@ -27,7 +24,7 @@ export function issueSlug(title: string): string {
   return isValidSlug(slug) ? slug : "issue";
 }
 
-export function IssueForm({ parent, submitting, onCancel, onSubmit }: IssueFormProps) {
+export function IssueForm({ submitting, onCancel, onSubmit }: IssueFormProps) {
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [tried, setTried] = useState(false);
@@ -42,12 +39,6 @@ export function IssueForm({ parent, submitting, onCancel, onSubmit }: IssueFormP
 
   return (
     <form className="create-form issue-form" onSubmit={(e) => e.preventDefault()} noValidate>
-      <p className="create-form__note issue-form__lead">
-        {parent
-          ? `${parent.id}「${parent.meta.title}」の途中で思いついたことを書き留めます。いまのカードは開いたままです。`
-          : "どの実験にも属さない、先の話を書き留めます。"}
-        実験を作るのはあとで、この issue から。
-      </p>
       <label className="field-label" htmlFor={ids.title}>
         タイトル
       </label>

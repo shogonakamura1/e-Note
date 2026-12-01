@@ -17,7 +17,7 @@ export interface ExperimentsMdButtonProps {
 
 async function generate(root: string, overwrite: boolean): Promise<void> {
   if (await runCommand(() => api.generateExperimentsMd(root, overwrite))) {
-    notify("EXPERIMENTS.md を書きました。AI に結果を置かせるときはこのファイルを読ませてください。");
+    notify("EXPERIMENTS.md を書きました。");
   }
 }
 

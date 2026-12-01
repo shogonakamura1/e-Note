@@ -134,6 +134,22 @@ test("キャンバスの空き所でホイールを回すと（Ctrl なしで）
   await expect.poll(scale).toBeLessThan(zoomedIn);
 });
 
+test("長いタイトルは切らずに折り返す（開いたカードの欄も、閉じたカードも）。改行は空白にする", async ({ page }) => {
+  const long = "条件を少しずつ変えながら確かめる長いタイトル".repeat(4);
+  const fits = (el: Element) => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1;
+  await card(page, "0002").click();
+  const field = openPage(page, "0002").getByLabel("タイトル", { exact: true });
+  await field.fill("改行を\n含む");
+  await expect(field).toHaveValue("改行を 含む");
+  await field.fill(long);
+  await field.press("Enter");
+  await expect.poll(() => field.evaluate(fits)).toBe(true);
+  await closeOpenCard(page);
+  const title = card(page, "0002").locator(".closed-card__title");
+  await expect(title).toHaveText(long);
+  expect(await title.evaluate(fits)).toBe(true);
+});
+
 test("入力欄で Backspace / Delete を押してもカードは消えず、打った文字だけが消える", async ({ page }) => {
   await selectNode(page, "0003");
   const field = page.locator("#field-question");

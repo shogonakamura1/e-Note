@@ -53,13 +53,13 @@ function DeltaRow({ baseId, table, comparisons }: DeltaRowProps) {
 function fewRunsNote(count: number): string | null {
   if (count === 0 || count >= MIN_RUNS_FOR_VARIANCE) return null;
   if (count === 1) {
-    return `run が 1 つだけなので、seed によるばらつきが分かりません。同じ設定で seed を変えて ${MIN_RUNS_FOR_VARIANCE} run 以上回すと、差が偶然かどうかを判断しやすくなります。`;
+    return `run が 1 つなので、ばらつきが分かりません（${MIN_RUNS_FOR_VARIANCE} run 以上が目安）`;
   }
-  return `run が ${count} つだと、ばらつき（std）の見積もり自体が大きくぶれます。差があると言うなら ${MIN_RUNS_FOR_VARIANCE} run 以上を目安に。`;
+  return `run が ${count} つでは std が当てになりません（${MIN_RUNS_FOR_VARIANCE} run 以上が目安）`;
 }
 
 function noiseNote(baseId: string, c: MetricComparison): string {
-  return `${c.name}：${baseId} との差 ${formatSignedMetric(c.delta)} は、seed のばらつき（std ${formatMetric(c.noise ?? 0)}）以下です。この run 数では差があるとは言えません。`;
+  return `${c.name}：${baseId} との差 ${formatSignedMetric(c.delta)} は std ${formatMetric(c.noise ?? 0)} 以内（差とは言えない）`;
 }
 
 interface VarianceNotesProps {

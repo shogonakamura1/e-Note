@@ -21,9 +21,9 @@ export interface PredictionRowProps {
 
 const READ_ONLY: readonly PredictionState[] = ["locked", "tampered"];
 
-const HINTS: Record<PredictionState, string> = {
-  open: "結果が入るとロックされます。いまのうちに、どうなると思うかを理由と一緒に。",
-  locked: "結果を取り込んだ時点の予測です。ここはもう書き換えられません。",
+const HINTS: Record<PredictionState, string | null> = {
+  open: "結果が入るとロックされます",
+  locked: null,
   missing: "予測を書かないまま結果が入りました。いま書くと後付けとして記録されます。",
   late: "結果が入ったあとに書いた予測です（後付け）。",
   tampered: "ロックされたあとでファイルの予測が書き換えられています。",
@@ -64,9 +64,8 @@ export function PredictionRow({ node, onSave, metricNames }: PredictionRowProps)
         remote={node.sections.prediction}
         onSave={onSave}
         readOnly={readOnly}
-        placeholder="どうなると思うか。なぜそう思うか。"
         aside={<Stamp node={node} fresh={fresh} onPressed={() => consume(node.id)} />}
-        hint={<span className={`prediction-hint prediction-hint--${state}`}>{HINTS[state]}</span>}
+        hint={HINTS[state] === null ? undefined : <span className={`prediction-hint prediction-hint--${state}`}>{HINTS[state]}</span>}
         // ロック後は書き直せないので、目安と例は出さない
         below={readOnly ? undefined : (value) => <WritingAid section="prediction" value={value} metricNames={metricNames} />}
       />

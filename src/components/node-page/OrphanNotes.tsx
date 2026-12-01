@@ -24,7 +24,7 @@ export function OrphanNotes({ field }: OrphanNotesProps) {
       {drafts.map((d) => (
         <div key={d.key} className="late-input late-input--orphan" role="note" aria-label="保存できなかった入力">
           <p className="late-input__label">
-            保存できなかった入力（{formatDateTime(d.savedAt)}）。ファイルには入っていません。残したいときはコピーして書き直してください。
+            保存できなかった入力（{formatDateTime(d.savedAt)}）
           </p>
           <p className="late-input__text">{d.text}</p>
           <div className="late-input__actions">

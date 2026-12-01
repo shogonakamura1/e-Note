@@ -18,7 +18,7 @@ type GroupKey = "reflect" | "predict" | "running";
 const GROUPS: ReadonlyArray<{ key: GroupKey; heading: string; hint: string }> = [
   { key: "reflect", heading: "考察を書く", hint: "結果が出ています。予測とのズレと考察がまだです" },
   { key: "predict", heading: "予測を書く", hint: "結果が入る前に書かないと「予測なし」になります" },
-  { key: "running", heading: "実行中", hint: "結果待ち。止まっていないか確かめましょう" },
+  { key: "running", heading: "実行中", hint: "結果待ち" },
 ];
 
 interface GroupProps {

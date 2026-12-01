@@ -57,7 +57,7 @@ function DiffBody({ diff }: DiffViewProps) {
   return (
     <>
       {diff.changes.length === 0 ? (
-        <p className="slip__empty">親と同じ設定です。何も変えていません。</p>
+        <p className="slip__empty">親と同じ設定です。</p>
       ) : (
         <ul className="diff-list">
           {diff.changes.map((entry) => (

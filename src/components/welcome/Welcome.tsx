@@ -64,7 +64,7 @@ export function Welcome() {
             最近開いたプロジェクト
           </h2>
           {recent.length === 0 ? (
-            <p className="recent__empty">まだありません。研究プロジェクトのフォルダを開くと、ここに並びます。</p>
+            <p className="recent__empty">まだありません。</p>
           ) : (
             <ul className="recent__list">
               {recent.map((p) => (

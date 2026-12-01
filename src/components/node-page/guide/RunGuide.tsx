@@ -14,7 +14,7 @@ export interface RunGuideProps extends RunGuideInput {
 
 interface SnippetProps {
   title: string;
-  note: string;
+  note?: string;
   code: string;
   /** 文章（頼み方）は折り返す。コードは折り返さず、欄の中で横にスクロールする。 */
   wrap?: boolean;
@@ -27,7 +27,7 @@ function Snippet({ title, note, code, wrap = false }: SnippetProps) {
         <h4 className="run-guide__title">{title}</h4>
         <CopyButton text={code} />
       </div>
-      <p className="run-guide__note">{note}</p>
+      {note ? <p className="run-guide__note">{note}</p> : null}
       <pre className={`run-guide__code ${wrap ? "run-guide__code--wrap" : ""}`}>
         <code>{code}</code>
       </pre>
@@ -46,25 +46,21 @@ export function RunGuide({ experimentsMd, defaultOpen, ...input }: RunGuideProps
   );
   return (
     <details className="run-guide" open={initiallyOpen}>
-      <summary className="run-guide__summary">実行のしかた（自分のコードで回す／Claude Code に頼む）</summary>
+      <summary className="run-guide__summary">実行のしかた</summary>
       <div className="run-guide__body">
         <Snippet
           title="1. コマンド例（seed ごとに回す）"
-          note="自分の実験コードのフォルダで実行します。run.py と引数名は自分のスクリプトに合わせて書き換えてください。"
+          note="run.py と引数名は自分のものに合わせて"
           code={guide.command}
         />
         <Snippet
           title="2. スクリプトの雛形（Python）"
-          note="設定は config.yaml から読み、結果は runs/seed<N>/metrics.json に数値だけで書きます。置いた時点で予測がロックされ、結果がここに出ます。"
+          note="設定は config.yaml から読み、結果は runs/seed<N>/metrics.json に数値だけで書きます。"
           code={guide.python}
         />
         <Snippet
           title="3. Claude Code に頼むとき"
-          note={
-            experimentsMd === "missing"
-              ? "先に上部の「EXPERIMENTS.md を生成」を押してください（AI 向けの配置ルール）。"
-              : "AI には結果とサマリだけを書かせます。問い・予測・考察は自分で書きます。"
-          }
+          note={experimentsMd === "missing" ? "先に上部の「EXPERIMENTS.md を生成」を押してください。" : undefined}
           code={guide.claudePrompt}
           wrap
         />

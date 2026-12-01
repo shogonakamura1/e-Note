@@ -232,11 +232,6 @@
   font-weight: 600;
 }
 
-.trigger-choice__note {
-  color: var(--ink-faint);
-  font-size: var(--text-xs);
-}
-
 /* ---- トースト ---- */
 
 .toasts {

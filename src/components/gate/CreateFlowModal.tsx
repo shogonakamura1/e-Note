@@ -85,7 +85,7 @@ function IssueFlow({ root, parent }: IssueFlowProps) {
   };
   return (
     <Modal key="issue" title={parent ? `${parent.id} に issue を書く` : "issue を書く"} eyebrow={parent?.meta.title} onClose={() => closeCreateFlow()} restoreFocus={false}>
-      <IssueForm parent={parent} submitting={submitting} onCancel={() => closeCreateFlow()} onSubmit={(v) => void submit(v)} />
+      <IssueForm submitting={submitting} onCancel={() => closeCreateFlow()} onSubmit={(v) => void submit(v)} />
     </Modal>
   );
 }

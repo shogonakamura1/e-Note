@@ -52,7 +52,7 @@ export function DraftActions({ turn, node }: DraftActionsProps) {
   if (content === null) {
     return (
       <p className="claude-draft__note">
-        {turn.mode === "config" ? "変更案（yaml のコードブロック）が見つからなかったので、保存できるものはありません。" : "下書きが空でした。"}
+        {turn.mode === "config" ? "変更案が見つかりませんでした。" : "下書きが空でした。"}
       </p>
     );
   }
