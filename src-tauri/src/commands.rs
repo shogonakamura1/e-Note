@@ -6,31 +6,38 @@ use crate::claude::StopReason;
 use crate::claude_commands::ClaudeState;
 use crate::error::{AppError, AppResult, ErrorCode};
 use crate::model::{
-    CreateNodeInput, CreateNodeResult, NodeMetaPatch, ProjectSnapshot, RecentProject,
+    CreateNodeInput, CreateNodeResult, NodeMetaPatch, ProjectSettings, ProjectSnapshot,
+    RecentProject,
 };
 use crate::reconcile::{load_project, now_rfc3339};
-use crate::state::{AppState, OpenProject};
-use crate::{ops, recent, watcher};
+use crate::state::{AppState, OpenProject, check_root};
+use crate::{ops, project_settings, recent, watcher};
 use std::fs;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 
-fn recent_file(app: &AppHandle) -> AppResult<PathBuf> {
-    // 実機確認（scripts/probe）がユーザーの「最近開いた一覧」を汚さないための差し替え口。デバッグビルドのみ
+/// アプリの設定フォルダ（最近開いた一覧・プロジェクトごとの設定）。
+fn config_dir(app: &AppHandle) -> AppResult<PathBuf> {
+    // 実機確認（scripts/probe）がユーザーの設定を汚さないための差し替え口。デバッグビルドのみ
     #[cfg(debug_assertions)]
     if let Ok(dir) = std::env::var("ENOTE_CONFIG_DIR") {
-        return Ok(PathBuf::from(dir).join("recent.json"));
+        return Ok(PathBuf::from(dir));
     }
-    app.path()
-        .app_config_dir()
-        .map(|d| d.join("recent.json"))
-        .map_err(|e| {
-            AppError::new(
-                ErrorCode::Io,
-                format!("設定フォルダが見つかりません（{e}）"),
-            )
-        })
+    app.path().app_config_dir().map_err(|e| {
+        AppError::new(
+            ErrorCode::Io,
+            format!("設定フォルダが見つかりません（{e}）"),
+        )
+    })
+}
+
+fn recent_file(app: &AppHandle) -> AppResult<PathBuf> {
+    config_dir(app).map(|d| d.join("recent.json"))
+}
+
+pub(crate) fn settings_file(app: &AppHandle) -> AppResult<PathBuf> {
+    config_dir(app).map(|d| d.join(project_settings::FILE_NAME))
 }
 
 fn file_path_to_string(fp: FilePath) -> AppResult<String> {
@@ -200,6 +207,18 @@ pub async fn save_summary(
 
 /// ノードを消す。子は消したノードの親につなぎ直し、フォルダはゴミ箱に移す。
 #[tauri::command]
+pub async fn save_run_notes(
+    state: State<'_, AppState>,
+    root: String,
+    node_id: String,
+    content: String,
+) -> AppResult<ProjectSnapshot> {
+    state.with_project_at(&root, |root, now| {
+        ops::save_run_notes(root, &node_id, &content, now)
+    })
+}
+
+#[tauri::command]
 pub async fn delete_node(
     state: State<'_, AppState>,
     root: String,
@@ -273,6 +292,62 @@ fn sanitize_file_name(name: &str) -> String {
     } else {
         format!("{base}.md")
     }
+}
+
+/// 書き込みは、開いているプロジェクトに宛てたときだけ（切り替えの直後に前のプロジェクトへ書かない）。
+fn check_open_root(state: &AppState, root: &str) -> AppResult<()> {
+    let open = state.root().ok_or_else(AppError::no_project)?;
+    check_root(&open, root)
+}
+
+#[tauri::command]
+pub async fn get_project_settings(app: AppHandle, root: String) -> AppResult<ProjectSettings> {
+    Ok(project_settings::get(&settings_file(&app)?, &root))
+}
+
+/// 実験コードのフォルダを選ぶ。キャンセルなら今の設定のまま返す。
+#[tauri::command]
+pub async fn pick_code_dir(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    root: String,
+) -> AppResult<ProjectSettings> {
+    check_open_root(&state, &root)?;
+    let file = settings_file(&app)?;
+    let current = project_settings::get(&file, &root);
+    let start_dir = current
+        .code_dir
+        .as_deref()
+        .map(PathBuf::from)
+        .filter(|d| d.is_dir())
+        .unwrap_or_else(|| PathBuf::from(&root));
+    // ダイアログを出しているあいだはロックを持たない（監視を止めないため）。
+    let picked = run_blocking(move || {
+        file_dialog(&app)
+            .set_title("実験コードのフォルダを選ぶ")
+            .set_directory(start_dir)
+            .blocking_pick_folder()
+    })
+    .await?;
+    let Some(fp) = picked else {
+        return Ok(current);
+    };
+    let path = file_path_to_string(fp)?;
+    let dir = fs::canonicalize(&path)
+        .ok()
+        .filter(|p| p.is_dir())
+        .ok_or_else(|| AppError::not_found(format!("フォルダ {path} が見つかりません。")))?;
+    project_settings::set_code_dir(&file, &root, Some(&dir.to_string_lossy()))
+}
+
+#[tauri::command]
+pub async fn clear_code_dir(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    root: String,
+) -> AppResult<ProjectSettings> {
+    check_open_root(&state, &root)?;
+    project_settings::set_code_dir(&settings_file(&app)?, &root, None)
 }
 
 #[tauri::command]

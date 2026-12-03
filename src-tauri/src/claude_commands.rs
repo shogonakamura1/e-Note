@@ -3,13 +3,16 @@
 //! - 同時に動かすのは 1 つだけ（`busy`）。実行の枠は、どんな終わり方でも（panic でも）空ける
 //! - 出力は `claude-event` イベントで、画面が決めた runId を付けて届ける
 //! - cwd は開いているプロジェクト。画面が宛てた root と違えば `project_changed`
+//! - 足すフォルダ（`--add-dir`）は、このプロジェクトの実験コードのフォルダとして設定したものだけ
 //! - 10 分で止める。プロジェクトを閉じる・アプリを終了するときも止める（サブスクの枠を使い続けないように）
 
 use crate::claude::{
     self, CLAUDE_EVENT, ClaudeBinary, ClaudeEvent, ClaudeEventPayload, ClaudeRequest, ClaudeStatus,
     RunHandle, StopReason,
 };
+use crate::commands::settings_file;
 use crate::error::{AppError, AppResult, ErrorCode};
+use crate::project_settings;
 use crate::state::{AppState, check_root};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -97,9 +100,13 @@ pub async fn claude_start(
     root: String,
     request: ClaudeRequest,
 ) -> AppResult<String> {
-    claude::validate_request(&request)?;
+    let request = claude::validate_request(&request)?;
     let project_root = state.root().ok_or_else(AppError::no_project)?;
     check_root(&project_root, &root)?;
+    if !request.extra_dirs.is_empty() {
+        let saved = project_settings::get(&settings_file(&app)?, &root);
+        claude::check_extra_dirs_allowed(&request.extra_dirs, saved.code_dir.as_deref())?;
+    }
     let binary = claude_state.binary().ok_or_else(|| {
         let message = claude::status_of(None).message.unwrap_or_default();
         AppError::not_found(message)

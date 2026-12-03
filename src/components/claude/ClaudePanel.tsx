@@ -13,12 +13,14 @@ import {
   cancelClaude,
   closeClaudePanel,
   draftConfig,
+  draftRunNotes,
   draftSummary,
   isClaudeRunning,
   refreshClaudeStatus,
   useClaudeStore,
 } from "../../state/claudeStore";
 import { useProjectStore } from "../../state/projectStore";
+import { pickCodeDir, useCodeDir, useSettingsStore } from "../../state/settingsStore";
 import { Composer, isComposing } from "./Composer";
 import { PanelResizer } from "./PanelResizer";
 import { TurnView } from "./TurnView";
@@ -46,9 +48,22 @@ interface TargetProps {
   node: ExperimentNode | null;
   base: ExperimentNode | null;
   disabled: boolean;
+  /** 実験コードのフォルダ（未設定なら null）。 */
+  codeDir: string | null;
 }
 
-function Target({ snapshot, node, base, disabled }: TargetProps) {
+/** 実験コードのフォルダが未設定なら、まず選んでもらってから頼む（選ばなければ何もしない）。 */
+async function runNotes(root: string, node: ExperimentNode, codeDir: string | null): Promise<void> {
+  if (codeDir === null) {
+    await pickCodeDir(root);
+    const picked = useSettingsStore.getState().codeDir;
+    if (picked === null) return;
+    return draftRunNotes(root, node, picked);
+  }
+  return draftRunNotes(root, node, codeDir);
+}
+
+function Target({ snapshot, node, base, disabled, codeDir }: TargetProps) {
   if (node === null || node.meta.type !== "experiment") {
     return (
       <section className="claude-target" aria-label="対象">
@@ -85,6 +100,15 @@ function Target({ snapshot, node, base, disabled }: TargetProps) {
         >
           条件の変更案
         </button>
+        <button
+          type="button"
+          className="btn btn--small"
+          disabled={disabled}
+          title={codeDir ? `${codeDir} とこのノードのファイルを読んで、実行した内容をまとめます` : "実験コードのフォルダを選んでから、実行した内容をまとめます"}
+          onClick={() => void runNotes(snapshot.root, node, codeDir)}
+        >
+          実行の記録をまとめる
+        </button>
       </div>
       {reasons.summary && reasons.config ? null : (
         <p className="claude-target__hint">{reasons.summary ?? reasons.config}</p>
@@ -115,6 +139,7 @@ export function ClaudePanel() {
   const root = snapshot?.root ?? null;
   const turns = useMemo(() => allTurns.filter((t) => t.root === root), [allTurns, root]);
   const running = isClaudeRunning(allTurns);
+  const codeDir = useCodeDir();
   const lastText = turns[turns.length - 1]?.text ?? "";
 
   // 新しいやり取りや続きが届いたら、いちばん下を見せる
@@ -153,7 +178,7 @@ export function ClaudePanel() {
         </button>
       </header>
       {unavailable ? <Unavailable message={status.message} /> : null}
-      <Target snapshot={snapshot} node={node} base={base} disabled={running || unavailable} />
+      <Target snapshot={snapshot} node={node} base={base} disabled={running || unavailable} codeDir={codeDir} />
       <ol className="claude-transcript" ref={listRef} aria-label="Claude とのやり取り">
         {turns.length === 0 ? (
           <li className="claude-transcript__empty">

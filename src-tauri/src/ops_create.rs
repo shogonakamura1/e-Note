@@ -5,14 +5,15 @@ use crate::frontmatter::{self, FmValue};
 use crate::fsutil::{
     atomic_write_in, is_hidden_name, is_valid_slug, leading_number, write_new_synced,
 };
+use crate::layout::Layout;
 use crate::model::{
     CreateNodeInput, CreateNodeResult, ExperimentNode, GateState, NodeMeta, NodeStatus, NodeType,
-    ParentSkipInput, ProjectSnapshot, SectionKey, SkipInfo, SkipTriggerType,
+    ParentSkipInput, ProjectSnapshot, SkipInfo, SkipTriggerType,
 };
 use crate::ops::{find_node, inherited_config, rewrite_node_md, set_keys_or_err, validate_title};
 use crate::reconcile::load_project;
 use crate::scan::{CONFIG_YAML, NODE_MD, NODES_DIR, TEMPLATE_YAML};
-use crate::sections;
+use crate::sections::{self, HeadingSet};
 use crate::templates::DEFAULT_CONFIG_TEMPLATE;
 use std::fs;
 use std::path::Path;
@@ -66,7 +67,16 @@ pub fn create_node(root: &Path, input: &CreateNodeInput, now: &str) -> AppResult
         NodeType::Issue => None,
     };
     let closes = input.closes && parent.is_some_and(|p| p.meta.is_issue());
-    let node_md = render_node_md(&id, &new, parent.map(|p| p.id.as_str()), closes, now);
+    // 欄の並びは、ゲートを持つノード（＝条件を比べる相手のいちばん近い実験）から写す。出発点の下・親なしは既定
+    let layout = carrier.map(|c| Layout::of(&c.meta)).unwrap_or_default();
+    let node_md = render_node_md(
+        &id,
+        &new,
+        parent.map(|p| p.id.as_str()),
+        closes,
+        &layout,
+        now,
+    );
     let dir_name = format!("{id}-{}", new.slug);
     write_node_dir(&nodes_dir, &dir_name, &node_md, config.as_deref())?;
     if let (Some(c), Some(skip)) = (carrier, skip)
@@ -112,10 +122,9 @@ fn validate_input(input: &CreateNodeInput) -> AppResult<NewNode> {
             "「なぜここから始めるか」を書いてください。",
         ));
     }
-    if let Some(h) = sections::forbidden_heading(&body) {
+    if let Some(h) = sections::forbidden_heading(&body, &HeadingSet::core()) {
         return Err(AppError::invalid(format!(
-            "本文に見出しと同じ行「{}」は書けません。別の書き方にしてください。",
-            h.heading()
+            "本文に見出しと同じ行「{h}」は書けません。別の書き方にしてください。"
         )));
     }
     Ok(NewNode {
@@ -281,11 +290,13 @@ fn next_id(nodes_dir: &Path) -> AppResult<String> {
     Ok(format!("{:04}", max + 1))
 }
 
+/// 新しい node.md。experiment の足した欄はラベルだけ（rows に入れる）で、本文の見出しは保存したときに足す。
 fn render_node_md(
     id: &str,
     new: &NewNode,
     parent: Option<&str>,
     closes: bool,
+    layout: &Layout,
     now: &str,
 ) -> String {
     let meta = NodeMeta {
@@ -309,24 +320,14 @@ fn render_node_md(
         closed_at: None,
         closed_by: None,
         close_reason: None,
+        rows: layout.rows.clone(),
+        hidden: layout.hidden.clone(),
+        kinds: layout.kinds,
     };
-    let sections: Vec<(SectionKey, String)> = SectionKey::ALL
-        .into_iter()
-        .map(|k| {
-            (
-                k,
-                if k == SectionKey::Question {
-                    new.body.clone()
-                } else {
-                    String::new()
-                },
-            )
-        })
-        .collect();
     format!(
         "{}{}",
         frontmatter::render_new(&meta, "\n"),
-        sections::render_body("", &sections, "\n")
+        sections::core_body(&new.body, "\n")
     )
 }
 

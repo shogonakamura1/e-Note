@@ -4,6 +4,7 @@ import { closeProject, openProject, pickAndOpenProject, revealInFinder } from ".
 import { startCreateStart, startWriteIssue } from "../../state/createFlowStore";
 import { useProjectStore } from "../../state/projectStore";
 import { Popover } from "../ui/Popover";
+import { clearCodeDir, pickCodeDir, useCodeDir } from "../../state/settingsStore";
 
 export interface ProjectMenuProps {
   name: string;
@@ -43,6 +44,7 @@ function RecentItems({ recent, root, close }: RecentItemsProps) {
 }
 
 export function ProjectMenu({ name, root }: ProjectMenuProps) {
+  const codeDir = useCodeDir();
   const recent = useProjectStore((s) => s.recent);
   return (
     <Popover
@@ -82,6 +84,30 @@ export function ProjectMenu({ name, root }: ProjectMenuProps) {
             issue を書く
             <span className="menu__path">どの実験にも属さない、先の話</span>
           </button>
+          <hr className="menu__rule" />
+          <button
+            type="button"
+            className="menu__item"
+            onClick={() => {
+              close();
+              void pickCodeDir(root);
+            }}
+          >
+            実験コードのフォルダ
+            <span className="menu__path">{codeDir ?? "未設定（Claude が実行の記録をまとめるときに読む）"}</span>
+          </button>
+          {codeDir ? (
+            <button
+              type="button"
+              className="menu__item"
+              onClick={() => {
+                close();
+                void clearCodeDir(root);
+              }}
+            >
+              実験コードのフォルダを外す
+            </button>
+          ) : null}
           <hr className="menu__rule" />
           <button type="button" className="menu__item" onClick={() => { close(); void pickAndOpenProject(); }}>
             別のフォルダを開く

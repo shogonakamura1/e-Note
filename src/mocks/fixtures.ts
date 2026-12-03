@@ -14,6 +14,7 @@ import type {
   SkipTriggerType,
 } from "../lib/types";
 import { parseMiniYaml } from "./miniYaml";
+import { BUILTIN_HEADINGS, CONDITIONS_HEADING, customLabels, readLayout } from "./mockLayout";
 
 export interface MockNode {
   dirName: string;
@@ -21,6 +22,8 @@ export interface MockNode {
   sections: NodeSections;
   configRaw: string | null;
   summary: string | null;
+  /** run-notes.md（Claude がまとめた実行の記録）。experiment だけ。 */
+  runNotes: string | null;
   runs: RunData[];
   figures: string[];
 }
@@ -40,13 +43,6 @@ function samplePath(rel: string): string | undefined {
   return files[PREFIX + rel];
 }
 
-const SECTION_HEADINGS: ReadonlyArray<readonly [string, keyof NodeSections]> = [
-  ["## 問い", "question"],
-  ["## 予測", "prediction"],
-  ["## 予測とのズレ", "gap"],
-  ["## 考察", "discussion"],
-];
-
 /** 前後の空行を除く（行の中身は変えない）。 */
 export function trimBlankLines(text: string): string {
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
@@ -57,23 +53,42 @@ export function trimBlankLines(text: string): string {
   return lines.slice(start, end).join("\n");
 }
 
-export function parseSections(body: string): NodeSections {
-  const out: NodeSections = { question: "", prediction: "", gap: "", discussion: "" };
-  const buckets: Partial<Record<keyof NodeSections, string[]>> = {};
-  let current: keyof NodeSections | null = null;
+export interface SectionHeadings {
+  /** `## 条件` を見出しとして読む（experiment だけ）。 */
+  conditions?: boolean;
+  /** 見出しとして読む足した欄のラベル（rows にあるものだけ。rows の順）。 */
+  labels?: readonly string[];
+}
+
+/**
+ * 本文を見出しごとに分ける。見出しとして読まない `## …` の行は前の欄の中身のまま。
+ * 同じ見出しが 2 回目に出たら、そこから次の見出しまでは捨てる（どの欄にも入れない）。
+ */
+export function parseSections(body: string, headings: SectionHeadings = {}): NodeSections {
+  const labels = headings.labels ?? [];
+  const keyOf = new Map<string, string>(BUILTIN_HEADINGS);
+  if (headings.conditions) keyOf.set(CONDITIONS_HEADING, "conditions");
+  labels.forEach((label) => keyOf.set(`## ${label}`, `extra:${label}`));
+  const buckets = new Map<string, string[]>();
+  let current: string[] | null = null;
   for (const line of body.replace(/\r\n?/g, "\n").split("\n")) {
-    const heading = SECTION_HEADINGS.find(([h]) => line.trimEnd() === h);
-    if (heading) {
-      current = buckets[heading[1]] ? null : heading[1];
-      if (current) buckets[current] = [];
+    const key = keyOf.get(line.trimEnd());
+    if (key !== undefined) {
+      current = buckets.has(key) ? null : [];
+      if (current) buckets.set(key, current);
       continue;
     }
-    if (current) buckets[current]?.push(line);
+    current?.push(line);
   }
-  for (const [, key] of SECTION_HEADINGS) {
-    out[key] = trimBlankLines((buckets[key] ?? []).join("\n"));
-  }
-  return out;
+  const text = (key: string) => trimBlankLines((buckets.get(key) ?? []).join("\n"));
+  return {
+    question: text("question"),
+    prediction: text("prediction"),
+    gap: text("gap"),
+    discussion: text("discussion"),
+    conditions: text("conditions"),
+    extra: labels.map((label) => ({ label, content: text(`extra:${label}`) })),
+  };
 }
 
 function str(value: JsonValue | undefined): string | null {
@@ -136,8 +151,10 @@ export function parseNodeMd(raw: string): { meta: NodeMeta; sections: NodeSectio
     closedAt: str(fm.closed_at),
     closedBy: asId(fm.closed_by),
     closeReason: closeReason === "completed" || closeReason === "not_planned" ? closeReason : null,
+    ...readLayout(type, fm),
   };
-  return { meta, sections: parseSections(m[2]) };
+  const sections = parseSections(m[2], { conditions: type === "experiment", labels: customLabels(meta.rows) });
+  return { meta, sections };
 }
 
 function naturalCompare(a: string, b: string): number {
@@ -172,6 +189,7 @@ export function loadSampleNodes(): MockNode[] {
       sections,
       configRaw: samplePath(`nodes/${dirName}/config.yaml`) ?? null,
       summary: samplePath(`nodes/${dirName}/summary.md`) ?? null,
+      runNotes: samplePath(`nodes/${dirName}/run-notes.md`) ?? null,
       runs: loadRuns(dirName),
       figures: [],
     };

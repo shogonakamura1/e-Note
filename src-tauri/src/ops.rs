@@ -8,13 +8,16 @@ use crate::fsutil::{
     atomic_write, atomic_write_in, is_hidden_name, is_plain_file_name, parse_node_dir_name,
     write_if_unchanged,
 };
+use crate::layout::{self, Layout};
 use crate::model::{
-    ExperimentNode, IssueCloseReason, NodeMetaPatch, NodeStatus, NodeType, PredictionState,
-    ProjectSnapshot, SectionKey,
+    ExperimentNode, IssueCloseReason, NodeLayoutInput, NodeMetaPatch, NodeStatus, NodeType,
+    PredictionState, ProjectSnapshot, SectionKey,
 };
 use crate::reconcile::load_project;
-use crate::scan::{CONFIG_YAML, EXPERIMENTS_FILE, NODE_MD, NODES_DIR, SUMMARY_MD, is_image_name};
-use crate::sections::{self, ReplaceError};
+use crate::scan::{
+    CONFIG_YAML, EXPERIMENTS_FILE, NODE_MD, NODES_DIR, RUN_NOTES_MD, SUMMARY_MD, is_image_name,
+};
+use crate::sections::{self, HeadingSet, ReplaceError};
 use crate::templates::{EXPERIMENTS_MD, ROOT_CONFIG};
 use base64::Engine;
 use serde_norway::Value as Yaml;
@@ -142,6 +145,8 @@ pub(crate) fn inherited_config(root: &Path, parent: Option<&ExperimentNode>) -> 
 // ---------------------------------------------------------------------------
 // save_section
 
+/// `section` は決まった欄のキー（question / prediction / gap / discussion / conditions）か、
+/// experiment の rows にある足した欄のラベル。
 pub fn save_section(
     root: &Path,
     node_id: &str,
@@ -149,10 +154,36 @@ pub fn save_section(
     content: &str,
     now: &str,
 ) -> AppResult<ProjectSnapshot> {
-    let key = SectionKey::parse(section)
-        .ok_or_else(|| AppError::invalid(format!("「{section}」という欄はありません。")))?;
     let snapshot = load_project(root, now)?;
     let node = find_node(&snapshot, node_id)?;
+    let label = section_label(node, section)?;
+    let set = HeadingSet::for_meta(&node.meta);
+    if let Some(h) = sections::forbidden_heading(content, &set) {
+        return Err(AppError::invalid(format!(
+            "本文に見出しと同じ行「{h}」は書けません。別の書き方にしてください。"
+        )));
+    }
+    rewrite_node_md(root, node, |text| {
+        replace_section_in(text, &label, content, &set)
+    })?;
+    load_project(root, now)
+}
+
+/// 保存先の欄の見出しのラベル。種別に無い欄・ロックされた予測は拒む。
+fn section_label(node: &ExperimentNode, section: &str) -> AppResult<String> {
+    let Some(key) = SectionKey::parse(section) else {
+        let custom = node.meta.is_experiment()
+            && layout::custom_labels(&node.meta.rows)
+                .iter()
+                .any(|l| l == section);
+        return if custom {
+            Ok(section.to_string())
+        } else {
+            Err(AppError::invalid(format!(
+                "「{section}」という欄はありません。"
+            )))
+        };
+    };
     if node.meta.is_issue() && key != SectionKey::Question {
         return Err(AppError::invalid(format!(
             "issue ノードには「{}」はありません。内容は「問い」に書いてください。",
@@ -175,28 +206,42 @@ pub fn save_section(
             "予測は結果が入った時点でロックされているため、書き換えられません。",
         ));
     }
-    if let Some(h) = sections::forbidden_heading(content) {
-        return Err(AppError::invalid(format!(
-            "本文に見出しと同じ行「{}」は書けません。別の書き方にしてください。",
-            h.heading()
-        )));
-    }
-    rewrite_node_md(root, node, |text| replace_section_in(text, key, content))?;
-    load_project(root, now)
+    Ok(key.label().to_string())
 }
 
-fn replace_section_in(text: &str, key: SectionKey, content: &str) -> AppResult<String> {
+/// node.md を frontmatter の直後で本文と分け、本文だけを `edit` で書き換える。
+fn edit_body(text: &str, edit: impl FnOnce(&str, &str) -> AppResult<String>) -> AppResult<String> {
     let (_, body_start) = frontmatter::split(text).ok_or_else(|| {
         AppError::parse("node.md の frontmatter が見つかりません。先頭の --- を確認してください。")
     })?;
     let eol = frontmatter::line_ending(text);
-    let body = sections::replace(&text[body_start..], key, content, eol).map_err(|e| match e {
-        ReplaceError::DuplicateHeadings => AppError::parse(format!(
-            "node.md の見出しが重複していて「{}」を安全に保存できません。エディタで見出しを直してください。",
-            key.label()
-        )),
-    })?;
+    let body = edit(&text[body_start..], eol)?;
     Ok(format!("{}{body}", &text[..body_start]))
+}
+
+fn replace_section_in(
+    text: &str,
+    label: &str,
+    content: &str,
+    set: &HeadingSet,
+) -> AppResult<String> {
+    edit_body(text, |body, eol| {
+        sections::replace(body, label, content, eol, set).map_err(|e| section_error(e, label))
+    })
+}
+
+fn section_error(e: ReplaceError, label: &str) -> AppError {
+    match e {
+        ReplaceError::DuplicateHeadings => AppError::parse(format!(
+            "node.md の見出しが重複していて「{label}」を安全に保存できません。エディタで見出しを直してください。"
+        )),
+        ReplaceError::UnknownSection => {
+            AppError::invalid(format!("「{label}」という欄はありません。"))
+        }
+        ReplaceError::NotEmpty => AppError::invalid(format!(
+            "「{label}」は中身があるので、消すのではなく隠してください。"
+        )),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -219,10 +264,76 @@ pub fn update_node_meta(
         NodeType::Issue => issue_updates(node, patch, now)?,
         NodeType::Start => Vec::new(),
     });
-    if !updates.is_empty() {
-        rewrite_node_md(root, node, |text| set_keys_or_err(text, &updates))?;
+    let layout = match &patch.layout {
+        Some(input) => Some(plan_layout(node, input)?),
+        None => None,
+    };
+    if let Some(plan) = &layout {
+        updates.extend(plan.updates.iter().cloned());
+    }
+    let removed = layout.as_ref().map_or(&[][..], |p| p.removed.as_slice());
+    if !updates.is_empty() || !removed.is_empty() {
+        let set = HeadingSet::for_meta(&node.meta);
+        rewrite_node_md(root, node, |text| {
+            let text = set_keys_or_err(text, &updates)?;
+            let text = removed.iter().try_fold(text, |acc, label| {
+                edit_body(&acc, |body, _| {
+                    sections::remove_empty_section(body, label, &set)
+                        .map_err(|e| section_error(e, label))
+                })
+            })?;
+            match &layout {
+                Some(plan) => check_layout_written(&text, &plan.after),
+                None => Ok(()),
+            }?;
+            Ok(text)
+        })?;
     }
     load_project(root, now)
+}
+
+/// 欄の並びの置き換え。`removed` は rows から外す足した欄（本文の見出しも取り除く）。
+struct LayoutPlan {
+    after: Layout,
+    updates: Vec<(&'static str, FmValue)>,
+    removed: Vec<String>,
+}
+
+/// 足した欄を rows から外すのは中身が空のときだけ（中身があれば、消すのではなく隠す）。
+fn plan_layout(node: &ExperimentNode, input: &NodeLayoutInput) -> AppResult<LayoutPlan> {
+    let after = layout::validate(input)?;
+    let before = Layout::of(&node.meta);
+    let removed: Vec<String> = layout::custom_labels(&before.rows)
+        .into_iter()
+        .filter(|l| !after.rows.contains(l))
+        .collect();
+    if let Some(full) = removed.iter().find(|l| {
+        node.sections
+            .extra
+            .iter()
+            .any(|e| e.label == **l && !e.content.trim().is_empty())
+    }) {
+        return Err(section_error(ReplaceError::NotEmpty, full));
+    }
+    Ok(LayoutPlan {
+        updates: layout::updates(&before, &after),
+        after,
+        removed,
+    })
+}
+
+/// 書いた frontmatter を読み戻して、欄の並びが意図した値になっているか確かめる。
+fn check_layout_written(text: &str, expected: &Layout) -> AppResult<()> {
+    let written = frontmatter::split(text)
+        .and_then(|(yaml, _)| frontmatter::parse_meta(&yaml, "0000", "node").ok())
+        .map(|(meta, _)| Layout::of(&meta));
+    if written.as_ref() == Some(expected) {
+        Ok(())
+    } else {
+        Err(AppError::parse(
+            "欄の並びを書き込むと、読み戻したときに違う値になるため保存していません。",
+        ))
+    }
 }
 
 /// 出発点で変えられるのはタイトルだけ。
@@ -234,12 +345,14 @@ fn reject_non_title_fields(patch: &NodeMetaPatch) -> AppResult<()> {
         status,
         closes,
         issue_state,
+        layout,
     } = patch;
     if rationale.is_some()
         || diff_override_reason.is_some()
         || status.is_some()
         || closes.is_some()
         || issue_state.is_some()
+        || layout.is_some()
     {
         return Err(AppError::invalid(
             "出発点で変えられるのはタイトルだけです。",
@@ -315,9 +428,13 @@ fn issue_updates(
     patch: &NodeMetaPatch,
     now: &str,
 ) -> AppResult<Vec<(&'static str, FmValue)>> {
-    if patch.diff_override_reason.is_some() || patch.status.is_some() || patch.closes.is_some() {
+    if patch.diff_override_reason.is_some()
+        || patch.status.is_some()
+        || patch.closes.is_some()
+        || patch.layout.is_some()
+    {
         return Err(AppError::invalid(format!(
-            "{} は issue ノードです。対照チェックの理由・ステータス・Closes は実験ノードだけの項目です。",
+            "{} は issue ノードです。対照チェックの理由・ステータス・Closes・欄の並びは実験ノードだけの項目です。",
             node.id
         )));
     }
@@ -422,6 +539,26 @@ pub fn save_summary(
     atomic_write_in(
         root,
         &node_dir_path(root, node).join(SUMMARY_MD),
+        content.as_bytes(),
+    )?;
+    load_project(root, now)
+}
+
+/// run-notes.md（Claude がまとめた実行の記録）を保存する。experiment だけ。
+pub fn save_run_notes(
+    root: &Path,
+    node_id: &str,
+    content: &str,
+    now: &str,
+) -> AppResult<ProjectSnapshot> {
+    let snapshot = load_project(root, now)?;
+    let node = find_node(&snapshot, node_id)?;
+    if !node.meta.is_experiment() {
+        return Err(AppError::invalid("実行の記録は実験ノードにだけ書けます。"));
+    }
+    atomic_write_in(
+        root,
+        &node_dir_path(root, node).join(RUN_NOTES_MD),
         content.as_bytes(),
     )?;
     load_project(root, now)

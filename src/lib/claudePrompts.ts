@@ -66,6 +66,33 @@ export function configPrompt(node: ExperimentNode, base: ExperimentNode | null):
   return lines.join("\n");
 }
 
+/**
+ * 実行の記録（run-notes.md の本文）の下書きを頼む。実験コードのフォルダ（--add-dir で読めるようにしてある）と
+ * ノードのファイルを読んで、何をどう実行したかの事実だけを書いてもらう。結果の良し悪しや解釈は人間が書く。
+ */
+export function runNotesPrompt(node: ExperimentNode, codeDir: string): string {
+  const dir = nodePath(node);
+  return [
+    `${dir} の実験で実際に何を実行したかを、実行の記録（run-notes.md の本文）としてまとめてください。`,
+    "",
+    "読むもの：",
+    `- 実験コードのフォルダ：${codeDir}（プロジェクトの外。読むだけ。スクリプト・設定・README など）`,
+    `- ${dir}config.yaml（この実験の条件）`,
+    `- ${dir}runs/（run ごとのフォルダ名・metrics.json・outputs/ のファイル名）`,
+    `- ${dir}summary.md（あれば）`,
+    "",
+    "書くこと：実行した内容の事実だけ。",
+    "- 使ったスクリプトと関数（ファイルのパスと関数名）",
+    "- 実行したコマンドと、渡した入力（設定ファイル・データ・seed など）",
+    "- 出力の場所（どのファイルに何が書かれたか）",
+    "- 分からないことは「分からない」と書く。コードから確かめられないことを推測で埋めない",
+    "",
+    "書かないこと：結果の良し悪し、解釈、原因の推測、予測との比較、次にやること（これらは人間が書く）。",
+    "",
+    "出力：run-notes.md にそのまま入れる Markdown の本文だけ。短く。見出しは ### から使う（# と ## は使わない）。前置きや説明は書かない。",
+  ].join("\n");
+}
+
 /** 自由な質問。カードを開いていれば、そのノードを手がかりとして添える。 */
 export function askPrompt(question: string, context: ExperimentNode | null): string {
   const q = question.trim();

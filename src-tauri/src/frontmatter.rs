@@ -1,6 +1,7 @@
 //! node.md の frontmatter。読み取りは寛容に、書き込みはトップレベルキー単位の行差し替え。
 //! 変更していない行は 1 バイトも変えない。
 
+use crate::layout::{self, Layout};
 use crate::model::{IssueCloseReason, NodeMeta, NodeStatus, NodeType, SkipInfo, SkipTriggerType};
 use crate::yaml_value::{format_id, format_opt_string, format_string, scalar_to_string};
 use serde_norway::{Mapping, Value as Yaml};
@@ -52,11 +53,13 @@ pub fn split(text: &str) -> Option<(String, usize)> {
 /// - `Block`：`key:` の下に続く行（インデント込み）
 /// - `Append`：ブロックで書かれたマッピングの末尾に `line`（インデントなしの `子キー: 値`）を 1 行足す。
 ///   既存の行（規約に無いキーや行末コメント）は触らない。ブロックで書かれていなければ `fallback` で丸ごと書く
+/// - `Remove`：キーの範囲を取り除く（無ければ何もしない）。既定値に戻った任意のキー（rows など）に使う
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FmValue {
     Inline(String),
     Block(Vec<String>),
     Append { line: String, fallback: Vec<String> },
+    Remove,
 }
 
 /// トップレベルキー `key` の行を差し替える。キーが無ければ frontmatter の末尾に足す。
@@ -69,6 +72,9 @@ pub fn set_key(text: &str, key: &str, value: &FmValue) -> Option<String> {
         Some(i) => (i, range_end(&loc.lines, i, loc.close)),
         None => (loc.close, loc.close),
     };
+    if *value == FmValue::Remove {
+        return Some(splice(&loc.lines, start, end, ""));
+    }
     if let FmValue::Append { line, fallback } = value {
         return Some(match found {
             Some(i) if end > i + 1 => insert_line(
@@ -215,6 +221,7 @@ fn closing_single_quote(s: &str) -> Option<usize> {
 
 fn render(key: &str, value: &FmValue, comment: Option<&Comment>, eol: &str) -> String {
     match value {
+        FmValue::Remove => String::new(),
         FmValue::Inline(v) => {
             let head = format!("{key}: {v}");
             match comment {
@@ -295,6 +302,7 @@ pub fn plain_value(s: &str) -> FmValue {
 /// 新規ノードの frontmatter（規約のキー順、行末コメントなし）。`---` 行を含む。
 /// experiment は `closes` まで、issue は `close_reason` まで（`docs/folder-convention.md` の例の順）。
 /// start は `created_at` まで（判断理由・予測ロック・skip を持たない）。
+/// experiment の欄の並び（rows / hidden / kinds）は既定と違うときだけ、最後に書く。
 pub fn render_new(meta: &NodeMeta, eol: &str) -> String {
     let mut entries: Vec<(&str, FmValue)> = vec![
         ("id", id_value(Some(&meta.id))),
@@ -306,7 +314,12 @@ pub fn render_new(meta: &NodeMeta, eol: &str) -> String {
     ];
     let rationale = || ("rationale", string_value(meta.rationale.as_deref()));
     entries.extend(match meta.node_type {
-        NodeType::Experiment => [vec![rationale()], experiment_entries(meta)].concat(),
+        NodeType::Experiment => [
+            vec![rationale()],
+            experiment_entries(meta),
+            layout::entries_for_new(&Layout::of(meta)),
+        ]
+        .concat(),
         NodeType::Issue => [vec![rationale()], issue_entries(meta)].concat(),
         NodeType::Start => Vec::new(),
     });
@@ -392,6 +405,11 @@ pub fn parse_meta(
     };
     let mut warnings = Vec::new();
     let node_type = read_type(&map, &mut warnings);
+    // 欄の並びは experiment だけ。ほかの種別は既定（キーがあっても読まない）
+    let layout = match node_type {
+        NodeType::Experiment => layout::read(&map, &mut warnings),
+        NodeType::Issue | NodeType::Start => Layout::default(),
+    };
     let meta = NodeMeta {
         id: read_id(&map, "id").unwrap_or_else(|| {
             warnings.push(format!(
@@ -419,6 +437,9 @@ pub fn parse_meta(
         closed_at: read_string(&map, "closed_at", &mut warnings),
         closed_by: read_id(&map, "closed_by"),
         close_reason: read_close_reason(&map, &mut warnings),
+        rows: layout.rows,
+        hidden: layout.hidden,
+        kinds: layout.kinds,
     };
     Ok((meta, warnings))
 }
@@ -435,7 +456,7 @@ fn read_id(map: &Mapping, key: &str) -> Option<String> {
     }
 }
 
-fn untag(v: &Yaml) -> &Yaml {
+pub(crate) fn untag(v: &Yaml) -> &Yaml {
     match v {
         Yaml::Tagged(t) => untag(&t.value),
         other => other,
@@ -606,6 +627,31 @@ mod tests {
     }
 
     #[test]
+    fn remove_drops_the_whole_key_range_or_does_nothing() {
+        let doc = "---\nid: \"1\"\nrows:\n  - a\n  - b\nhidden: [x]   # 隠した\n---\nbody\n";
+        let out = set_key(doc, "rows", &FmValue::Remove).unwrap();
+        assert_eq!(out, "---\nid: \"1\"\nhidden: [x]   # 隠した\n---\nbody\n");
+        let out = set_key(&out, "hidden", &FmValue::Remove).unwrap();
+        assert_eq!(out, "---\nid: \"1\"\n---\nbody\n");
+        assert_eq!(set_key(&out, "kinds", &FmValue::Remove).unwrap(), out);
+    }
+
+    #[test]
+    fn layout_is_read_only_for_experiments() {
+        let yaml = "id: \"1\"\ntitle: t\ntype: issue\nrows: [prediction, gap, discussion, メモ]\nhidden: [x]\n";
+        let (m, w) = parse_meta(yaml, "0001", "s").unwrap();
+        assert_eq!(m.rows, layout::default_rows());
+        assert!(m.hidden.is_empty() && w.is_empty(), "{w:?}");
+        let (m, _) = parse_meta(
+            &yaml.replace("type: issue", "type: experiment"),
+            "0001",
+            "s",
+        )
+        .unwrap();
+        assert_eq!(m.rows.last().map(String::as_str), Some("メモ"));
+    }
+
+    #[test]
     fn set_key_appends_missing_key_before_closing_line() {
         let doc = "---\nid: \"1\"\n---\nbody\n";
         let out = set_key(doc, "prediction_hash", &plain_value("abc")).unwrap();
@@ -701,6 +747,9 @@ mod tests {
             closed_at: None,
             closed_by: None,
             close_reason: None,
+            rows: layout::default_rows(),
+            hidden: vec!["question".into()],
+            kinds: Default::default(),
         };
         assert_eq!(
             render_new(&meta, "\n"),

@@ -212,6 +212,72 @@ pub struct NodeMeta {
     pub closed_by: Option<String>,
     /// issue のみ。
     pub close_reason: Option<IssueCloseReason>,
+    /// experiment のページの欄の並び（builtin のキーか足した欄のラベル。読むときに補ったあと）。
+    /// experiment 以外は既定の並び。`layout.rs`
+    pub rows: Vec<String>,
+    /// 消した（隠した）欄。中身は残る。消せない欄（prediction / gap / discussion）は入らない。
+    pub hidden: Vec<String>,
+    /// 条件と結果の欄の中身の種類。
+    pub kinds: RowKinds,
+}
+
+/// 条件の欄の中身：config.yaml と比較相手との差分か、`## 条件` の文章か。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConditionsKind {
+    #[default]
+    Config,
+    Text,
+}
+
+impl ConditionsKind {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "config" => Some(Self::Config),
+            "text" => Some(Self::Text),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Config => "config",
+            Self::Text => "text",
+        }
+    }
+}
+
+/// 結果の欄の中身：runs/ の表と図＋summary.md か、summary.md だけか。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResultsKind {
+    #[default]
+    Runs,
+    Text,
+}
+
+impl ResultsKind {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "runs" => Some(Self::Runs),
+            "text" => Some(Self::Text),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Runs => "runs",
+            Self::Text => "text",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RowKinds {
+    pub conditions: ConditionsKind,
+    pub results: ResultsKind,
 }
 
 impl NodeMeta {
@@ -245,18 +311,33 @@ pub struct NodeSections {
     pub prediction: String,
     pub gap: String,
     pub discussion: String,
+    /// `## 条件`（条件の欄を文章にしたとき）。experiment だけ。
+    pub conditions: String,
+    /// 足した欄（`## <ラベル>`）。rows の順。experiment だけ。
+    pub extra: Vec<ExtraSection>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtraSection {
+    pub label: String,
+    pub content: String,
+}
+
+/// 本文の決まった欄。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SectionKey {
     Question,
     Prediction,
     Gap,
     Discussion,
+    /// experiment だけ。
+    Conditions,
 }
 
 impl SectionKey {
-    pub const ALL: [SectionKey; 4] = [
+    /// どの種別の node.md にもある 4 つの見出し（規約の順）。
+    pub const CORE: [SectionKey; 4] = [
         SectionKey::Question,
         SectionKey::Prediction,
         SectionKey::Gap,
@@ -269,26 +350,19 @@ impl SectionKey {
             "prediction" => Some(Self::Prediction),
             "gap" => Some(Self::Gap),
             "discussion" => Some(Self::Discussion),
+            "conditions" => Some(Self::Conditions),
             _ => None,
         }
     }
 
-    /// node.md 上の見出し行（`## ` を含む）。
-    pub fn heading(self) -> &'static str {
-        match self {
-            Self::Question => "## 問い",
-            Self::Prediction => "## 予測",
-            Self::Gap => "## 予測とのズレ",
-            Self::Discussion => "## 考察",
-        }
-    }
-
+    /// 見出しのラベル（node.md の `## <ラベル>`）。
     pub fn label(self) -> &'static str {
         match self {
             Self::Question => "問い",
             Self::Prediction => "予測",
             Self::Gap => "予測とのズレ",
             Self::Discussion => "考察",
+            Self::Conditions => "条件",
         }
     }
 }
@@ -332,6 +406,8 @@ pub struct ExperimentNode {
     pub config: Option<JsonValue>,
     pub config_error: Option<String>,
     pub summary: Option<String>,
+    /// run-notes.md（Claude がまとめた実行の記録）。experiment だけ。結果が入ったかには関係しない。
+    pub run_notes: Option<String>,
     pub runs: Vec<RunData>,
     pub figures: Vec<String>,
     pub has_results: bool,
@@ -491,6 +567,32 @@ pub struct NodeMetaPatch {
     pub status: Option<String>,
     pub closes: Option<bool>,
     pub issue_state: Option<IssueStatePatch>,
+    /// experiment のみ。欄の並び・消した欄・種類をまとめて置き換える。
+    pub layout: Option<NodeLayoutInput>,
+}
+
+/// 欄の並び・消した欄・種類（`NodeMetaPatch.layout`）。値は文字列で受け、ops 側で検証する。
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NodeLayoutInput {
+    pub rows: Vec<String>,
+    pub hidden: Vec<String>,
+    pub kinds: RowKindsInput,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RowKindsInput {
+    pub conditions: String,
+    pub results: String,
+}
+
+/// アプリの設定（機械ごと。プロジェクトのファイルには書かない）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectSettings {
+    /// 実験コードのフォルダ（Claude が「実行の記録」をまとめるときに読む）。
+    pub code_dir: Option<String>,
 }
 
 /// issue を閉じる（`{ status: "closed", reason }`）か開き直す（`{ status: "open" }`）。

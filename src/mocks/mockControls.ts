@@ -2,7 +2,7 @@
  * `window.__enoteMock`：外部（Claude Code やエディタ）の変更を模す操作。E2E と見た目確認用。
  * 変更はファイル監視と同じく少し遅れて `onProjectChanged` で届く。
  */
-import type { ProjectIssue, ProjectSnapshot, RecentProject, SectionKey } from "../lib/types";
+import type { NodeSections, ProjectIssue, ProjectSnapshot, RecentProject, SectionKey } from "../lib/types";
 import { SAMPLE_ROOT, trimBlankLines, type MockNode } from "./fixtures";
 import { findNode, replaceNode } from "./mockOps";
 import type { MockProject, MockStore } from "./mockBackend";
@@ -10,8 +10,8 @@ import type { MockProject, MockStore } from "./mockBackend";
 export interface MockControls {
   /** 結果の到着（runs/<runName>/metrics.json が置かれた）。 */
   addRun(nodeId: string, runName?: string, metrics?: Record<string, number>): Promise<void>;
-  /** 外部エディタで node.md のセクションを書き換えた。 */
-  editSection(nodeId: string, section: SectionKey, content: string): Promise<void>;
+  /** 外部エディタで node.md のセクションを書き換えた。section は決まった欄のキーか、足した欄のラベル。 */
+  editSection(nodeId: string, section: SectionKey | (string & {}), content: string): Promise<void>;
   addFigure(nodeId: string, fileName?: string): Promise<void>;
   addIssue(issue?: Partial<ProjectIssue>): Promise<void>;
   /** 初期状態に戻す。開いていればサンプルを開き直して通知する。 */
@@ -28,8 +28,10 @@ export interface MockControls {
   setParent(nodeId: string, parent: string | null): Promise<void>;
   /** on のあいだ、保存などの書き込みをすべて失敗させる。 */
   failWrites(on: boolean): void;
-  /** いま「ファイル」に保存されているセクションの中身（E2E で保存の有無を確かめる）。 */
-  savedSection(nodeId: string, section: SectionKey): string | null;
+  /** いま「ファイル」に保存されているセクションの中身（E2E で保存の有無を確かめる）。足した欄はラベルで。 */
+  savedSection(nodeId: string, section: SectionKey | (string & {})): string | null;
+  /** 実験コードのフォルダ（アプリの設定）を、開いているプロジェクト（無ければサンプル）について決める。null で外す。 */
+  setCodeDir(path: string | null): void;
   /** claude CLI が見つからない状態を模す。 */
   setClaudeAvailable(available: boolean): void;
 }
@@ -46,6 +48,20 @@ interface ControlDeps {
   initialRecent: () => RecentProject[];
   loadProject: (path: string) => MockProject;
   setClaudeAvailable: (available: boolean) => void;
+}
+
+const BODY_KEYS: readonly string[] = ["question", "prediction", "gap", "discussion", "conditions"];
+
+/** 決まった欄はそのキー、それ以外は足した欄のラベルとして中身を読む。 */
+function sectionText(sections: NodeSections, section: string): string | null {
+  if (BODY_KEYS.includes(section)) return sections[section as SectionKey];
+  return sections.extra.find((item) => item.label === section)?.content ?? null;
+}
+
+/** 外部の書き換え：足した欄は、その見出しが並びにあるものだけ中身を変える（無ければ何もしない）。 */
+function withSection(sections: NodeSections, section: string, text: string): NodeSections {
+  if (BODY_KEYS.includes(section)) return { ...sections, [section]: text };
+  return { ...sections, extra: sections.extra.map((item) => (item.label === section ? { ...item, content: text } : item)) };
 }
 
 /** ファイル監視のまとめ時間（300ms）に近い遅れ。 */
@@ -104,7 +120,7 @@ export function installMockControls(store: MockStore, deps: ControlDeps): void {
       });
     },
     editSection(nodeId, section, content) {
-      return updateNode(nodeId, (n) => ({ ...n, sections: { ...n.sections, [section]: trimBlankLines(content) } }));
+      return updateNode(nodeId, (n) => ({ ...n, sections: withSection(n.sections, section, trimBlankLines(content)) }));
     },
     addFigure(nodeId, fileName = "exact_match_by_seed.png") {
       return updateNode(nodeId, (n) => ({ ...n, figures: [...n.figures.filter((f) => f !== fileName), fileName] }));
@@ -121,6 +137,7 @@ export function installMockControls(store: MockStore, deps: ControlDeps): void {
     async reset() {
       store.recent = deps.initialRecent();
       store.exports = [];
+      store.codeDirs.clear();
       if (store.project) {
         store.project = deps.loadProject(store.project.root || SAMPLE_ROOT);
         deps.emit();
@@ -136,7 +153,13 @@ export function installMockControls(store: MockStore, deps: ControlDeps): void {
       return store.exitHandler ? store.exitHandler() : true;
     },
     savedSection(nodeId, section) {
-      return store.project?.nodes.find((n) => n.meta.id === nodeId)?.sections[section] ?? null;
+      const sections = store.project?.nodes.find((n) => n.meta.id === nodeId)?.sections;
+      return sections === undefined ? null : sectionText(sections, section);
+    },
+    setCodeDir(path) {
+      const root = store.project?.root ?? SAMPLE_ROOT;
+      if (path === null) store.codeDirs.delete(root);
+      else store.codeDirs.set(root, path);
     },
     setClaudeAvailable(available) {
       deps.setClaudeAvailable(available);

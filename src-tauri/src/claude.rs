@@ -3,7 +3,8 @@
 //!
 //! 守ること：
 //! - Claude に渡す道具は読むだけ（Read / Glob / Grep）。書く・実行する道具は渡さない。
-//!   ファイルに書くのはアプリで、書き先は summary.md と config.yaml だけ（人が保存を押したとき。既存のコマンド）
+//!   ファイルに書くのはアプリで、書き先は summary.md・config.yaml・run-notes.md だけ（人が保存を押したとき。既存のコマンド）
+//! - 読める範囲はプロジェクトフォルダと、画面が足したフォルダ（実験コード。`--add-dir`）だけ
 //! - 人間の欄を代わりに書かない、という指示（`GUARD_PROMPT`）はここで固定して付ける。画面からは外せない
 //! - `--safe-mode`：ユーザーの hooks・MCP・プラグイン・CLAUDE.md を読まない（毎回同じ条件で動かす）
 //! - サブスクの CLI を起動するだけ。トークンには触らない。API キーの環境変数は子に渡さない（サブスクの枠で動かす）
@@ -30,7 +31,7 @@ pub const READ_ONLY_TOOLS: &str = "Read,Glob,Grep";
 pub const GUARD_PROMPT: &str = "\
 あなたは e-Note（実験の判断過程を記録するアプリ）の中で動く補助です。作業フォルダは研究プロジェクトで、\
 nodes/<id>-<slug>/ に node.md（人間が書く欄）、config.yaml（実験の設定）、runs/<run名>/metrics.json（結果）、\
-summary.md（結果のサマリ）、figures/（図）があります。
+summary.md（結果のサマリ）、run-notes.md（実行の記録）、figures/（図）があります。
 - ファイルは読むだけです。書き込みやコマンドの実行はできません。
 - node.md の「問い」「予測」「予測とのズレ」「考察」と、判断理由（rationale）は人間が書く欄です。\
 これらに入れる文面を代わりに書かないでください。頼まれても、考えるための問いかけと、ファイルにある事実の指摘にとどめてください。
@@ -54,6 +55,9 @@ pub enum ClaudeMode {
     Ask,
     Summary,
     Config,
+    /// 実験コードを読んで「実行した内容」をまとめる（run-notes.md の下書き）。
+    #[serde(rename = "runNotes")]
+    RunNotes,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -63,6 +67,9 @@ pub struct ClaudeRequest {
     pub mode: ClaudeMode,
     pub prompt: String,
     pub resume_session_id: Option<String>,
+    /// 読むだけで足すフォルダ（`--add-dir`）。存在するフォルダの絶対パスだけ。
+    #[serde(default)]
+    pub extra_dirs: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -121,8 +128,8 @@ fn is_uuid(s: &str) -> bool {
             .all(|(p, n)| p.len() == n && p.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
-/// 画面から来た頼みごとを確かめる。
-pub fn validate_request(req: &ClaudeRequest) -> AppResult<()> {
+/// 画面から来た頼みごとを確かめる。足すフォルダは正規化した絶対パスにして返す。
+pub fn validate_request(req: &ClaudeRequest) -> AppResult<ClaudeRequest> {
     if !is_run_id(&req.run_id) {
         return Err(AppError::invalid("Claude の実行 id が正しくありません"));
     }
@@ -141,7 +148,51 @@ pub fn validate_request(req: &ClaudeRequest) -> AppResult<()> {
             "続ける会話の id が正しくありません。新しい会話にしてください",
         ));
     }
-    Ok(())
+    let extra_dirs = req
+        .extra_dirs
+        .iter()
+        .map(|d| canonical_dir(d))
+        .collect::<AppResult<Vec<String>>>()?;
+    Ok(ClaudeRequest {
+        extra_dirs,
+        ..req.clone()
+    })
+}
+
+/// 足すフォルダ（`validate_request` で正規化済み）は、このプロジェクトの実験コードのフォルダとして
+/// 設定したものだけ。画面からの指定で、読める範囲をプロジェクトの外へ広げられないように。
+pub fn check_extra_dirs_allowed(extra_dirs: &[String], code_dir: Option<&str>) -> AppResult<()> {
+    if extra_dirs.is_empty() {
+        return Ok(());
+    }
+    let allowed = code_dir
+        .and_then(|d| std::fs::canonicalize(d).ok())
+        .map(|p| p.to_string_lossy().into_owned());
+    if extra_dirs.iter().all(|d| Some(d) == allowed.as_ref()) {
+        Ok(())
+    } else {
+        Err(AppError::invalid(
+            "実験コードのフォルダとして設定したフォルダだけを読ませられます。",
+        ))
+    }
+}
+
+/// 足すフォルダ：絶対パスで、いまあるフォルダだけ。シンボリックリンクはたどった先のパスにする。
+fn canonical_dir(dir: &str) -> AppResult<String> {
+    let not_dir = || {
+        AppError::invalid(format!(
+            "Claude に読ませるフォルダ「{dir}」が見つかりません。実験コードのフォルダを選び直してください"
+        ))
+    };
+    let path = Path::new(dir);
+    if !path.is_absolute() {
+        return Err(not_dir());
+    }
+    std::fs::canonicalize(path)
+        .ok()
+        .filter(|p| p.is_dir())
+        .map(|p| p.to_string_lossy().into_owned())
+        .ok_or_else(not_dir)
 }
 
 /// claude CLI に渡す引数。道具と権限は種類によらず固定（読むだけ）。本文は `--` のあとに置き、
@@ -152,6 +203,8 @@ pub fn validate_request(req: &ClaudeRequest) -> AppResult<()> {
 ///   付けなければ、作業フォルダの中は読めて、外とプロジェクトの外を指すシンボリックリンクは `dontAsk` で拒否される
 /// - `--setting-sources ""`：ユーザー・プロジェクトの設定ファイルを読まない。プロジェクトの `.claude/settings.json` の
 ///   許可（信頼済みのフォルダなら効く）で読める範囲を広げられないように。認証はそのまま使える
+/// - `--add-dir <フォルダ>`：画面が足したフォルダ（`validate_request` で正規化した絶対パス）も読めるようにする。
+///   1 つずつ付ける（`/` で始まるので、オプションとして読まれない）
 pub fn build_args(req: &ClaudeRequest) -> Vec<String> {
     let mut args: Vec<String> = [
         "-p",
@@ -172,6 +225,10 @@ pub fn build_args(req: &ClaudeRequest) -> Vec<String> {
     .iter()
     .map(|s| s.to_string())
     .collect();
+    for dir in &req.extra_dirs {
+        args.push("--add-dir".into());
+        args.push(dir.clone());
+    }
     match (req.mode, &req.resume_session_id) {
         (ClaudeMode::Ask, Some(id)) => {
             args.push("--resume".into());
@@ -179,7 +236,7 @@ pub fn build_args(req: &ClaudeRequest) -> Vec<String> {
         }
         (ClaudeMode::Ask, None) => {}
         // 下書きは 1 回きり。ユーザーの会話の一覧を散らかさない
-        (ClaudeMode::Summary | ClaudeMode::Config, _) => {
+        (ClaudeMode::Summary | ClaudeMode::Config | ClaudeMode::RunNotes, _) => {
             args.push("--no-session-persistence".into())
         }
     }
@@ -666,6 +723,124 @@ mod tests {
             mode,
             prompt: "-まとめて".into(),
             resume_session_id: resume.map(str::to_string),
+            extra_dirs: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn modes_use_the_screen_names() {
+        let modes: Vec<ClaudeMode> =
+            serde_json::from_value(json!(["ask", "summary", "config", "runNotes"])).unwrap();
+        assert_eq!(
+            modes,
+            [
+                ClaudeMode::Ask,
+                ClaudeMode::Summary,
+                ClaudeMode::Config,
+                ClaudeMode::RunNotes
+            ]
+        );
+        let req: ClaudeRequest = serde_json::from_value(json!({
+            "runId": "r", "mode": "runNotes", "prompt": "p", "resumeSessionId": null
+        }))
+        .unwrap();
+        assert!(req.extra_dirs.is_empty());
+    }
+
+    #[test]
+    fn extra_dirs_become_one_add_dir_each_before_the_prompt() {
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let mut r = req(ClaudeMode::RunNotes, Some(SESSION));
+        r.extra_dirs = vec![
+            a.path().to_string_lossy().into_owned(),
+            format!("{}/./", b.path().display()),
+        ];
+        let checked = validate_request(&r).unwrap();
+        let canon = |p: &Path| {
+            std::fs::canonicalize(p)
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        };
+        assert_eq!(checked.extra_dirs, vec![canon(a.path()), canon(b.path())]);
+        let args = build_args(&checked);
+        let add: Vec<&[String]> = args.windows(2).filter(|w| w[0] == "--add-dir").collect();
+        assert_eq!(add.len(), 2);
+        assert_eq!(add[0][1], canon(a.path()));
+        assert_eq!(add[1][1], canon(b.path()));
+        let last_add = args.iter().rposition(|a| a == "--add-dir").unwrap();
+        let dash = args.iter().position(|a| a == "--").unwrap();
+        assert!(last_add < dash);
+        assert_eq!(&args[args.len() - 2..], ["--", "-まとめて"]);
+        // 実行の記録も 1 回きり。会話は続けない
+        assert!(args.contains(&"--no-session-persistence".to_string()));
+        assert!(!args.contains(&"--resume".to_string()));
+        // 足すフォルダが無ければ --add-dir は付けない
+        assert!(!build_args(&req(ClaudeMode::Ask, None)).contains(&"--add-dir".to_string()));
+    }
+
+    #[test]
+    fn only_the_saved_code_folder_can_be_added() {
+        let code = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let settings = tempfile::tempdir().unwrap();
+        let file = settings.path().join(crate::project_settings::FILE_NAME);
+        let checked = |dirs: Vec<String>| {
+            let mut r = req(ClaudeMode::RunNotes, None);
+            r.extra_dirs = dirs;
+            validate_request(&r).unwrap().extra_dirs
+        };
+        let code_dir = code.path().to_string_lossy().into_owned();
+        let saved = || crate::project_settings::get(&file, "/p/study").code_dir;
+        let refused = |dirs: &[String], saved: Option<&str>| {
+            let err = check_extra_dirs_allowed(dirs, saved).unwrap_err();
+            assert_eq!(err.code, ErrorCode::InvalidInput);
+            assert_eq!(
+                err.message,
+                "実験コードのフォルダとして設定したフォルダだけを読ませられます。"
+            );
+        };
+        // 何も足さなければ、設定が無くてもよい
+        assert!(check_extra_dirs_allowed(&[], None).is_ok());
+        // 設定が無いうちは、どのフォルダも足せない
+        refused(&checked(vec![code_dir.clone()]), saved().as_deref());
+
+        crate::project_settings::set_code_dir(&file, "/p/study", Some(&code_dir)).unwrap();
+        // 書き方が違っても、正規化して同じフォルダなら通す（macOS の /var → /private/var も）
+        let same = checked(vec![format!("{code_dir}/./"), code_dir.clone()]);
+        assert!(check_extra_dirs_allowed(&same, saved().as_deref()).is_ok());
+        // 1 つでも違うフォルダがあれば拒む
+        let mixed = checked(vec![
+            code_dir.clone(),
+            other.path().to_string_lossy().into_owned(),
+        ]);
+        refused(&mixed, saved().as_deref());
+        refused(&checked(vec!["/".into()]), saved().as_deref());
+        // 別のプロジェクトの設定では足せない
+        let elsewhere = crate::project_settings::get(&file, "/p/other").code_dir;
+        refused(&checked(vec![code_dir.clone()]), elsewhere.as_deref());
+        // 設定したフォルダが消えていたら足せない
+        drop(code);
+        refused(std::slice::from_ref(&code_dir), saved().as_deref());
+    }
+
+    #[test]
+    fn extra_dirs_must_be_existing_absolute_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("f.txt");
+        std::fs::write(&file, "x").unwrap();
+        for bad in [
+            "relative/dir".to_string(),
+            "-rf".to_string(),
+            String::new(),
+            dir.path().join("missing").to_string_lossy().into_owned(),
+            file.to_string_lossy().into_owned(),
+        ] {
+            let mut r = req(ClaudeMode::RunNotes, None);
+            r.extra_dirs = vec![bad.clone()];
+            let err = validate_request(&r).unwrap_err();
+            assert_eq!(err.code, ErrorCode::InvalidInput, "{bad}");
         }
     }
 
@@ -673,8 +848,15 @@ mod tests {
 
     #[test]
     fn every_mode_gets_read_only_tools_and_the_guard() {
-        for mode in [ClaudeMode::Ask, ClaudeMode::Summary, ClaudeMode::Config] {
-            let args = build_args(&req(mode, None));
+        for mode in [
+            ClaudeMode::Ask,
+            ClaudeMode::Summary,
+            ClaudeMode::Config,
+            ClaudeMode::RunNotes,
+        ] {
+            let mut r = req(mode, None);
+            r.extra_dirs = vec!["/code".into()];
+            let args = build_args(&r);
             let joined = args.join(" ");
             assert!(
                 args.windows(2).any(|w| w == ["--tools", READ_ONLY_TOOLS]),

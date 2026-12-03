@@ -296,6 +296,9 @@ mod tests {
             closed_at: None,
             closed_by: None,
             close_reason: None,
+            rows: crate::layout::default_rows(),
+            hidden: Vec::new(),
+            kinds: Default::default(),
         }
     }
 
@@ -305,6 +308,7 @@ mod tests {
             prediction: prediction.into(),
             gap: gap.into(),
             discussion: discussion.into(),
+            ..Default::default()
         }
     }
 

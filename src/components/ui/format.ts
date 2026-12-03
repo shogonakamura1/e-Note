@@ -1,5 +1,5 @@
 /** 画面に出す言葉と日付の書式。判定はしない（表示だけ）。 */
-import type { NodeStatus, SectionKey } from "../../lib/types";
+import type { NodeStatus, RowKey, SectionKey } from "../../lib/types";
 
 export const STATUS_LABELS: Record<NodeStatus, string> = {
   draft: "下書き",
@@ -28,7 +28,24 @@ export const SECTION_LABELS: Record<SectionKey, string> = {
   prediction: "予測",
   gap: "予測とのズレ",
   discussion: "考察",
+  conditions: "条件",
 };
+
+/** 実験のページの決まった欄の名前。 */
+export const ROW_LABELS: Record<RowKey, string> = {
+  rationale: "判断",
+  question: "問い",
+  prediction: "予測",
+  conditions: "条件",
+  results: "結果",
+  gap: "予測とのズレ",
+  discussion: "考察",
+};
+
+/** 足した欄の入力欄の id（ラベルは日本語なので、並びの位置で作る）。 */
+export function extraFieldId(index: number): string {
+  return `field-extra-${index}`;
+}
 
 /** DOM 上の欄の id。ゲートの「考察を書く」でフォーカスを移すのに使う。 */
 export function sectionFieldId(section: SectionKey): string {

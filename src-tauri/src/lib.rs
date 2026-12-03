@@ -8,10 +8,12 @@ pub mod error;
 pub mod fm_edit;
 pub mod frontmatter;
 pub mod fsutil;
+pub mod layout;
 pub mod model;
 pub mod ops;
 mod ops_create;
 mod ops_delete;
+pub mod project_settings;
 pub mod recent;
 pub mod reconcile;
 pub mod scan;
@@ -42,11 +44,15 @@ macro_rules! invoke_handler {
             commands::update_node_meta,
             commands::save_config,
             commands::save_summary,
+            commands::save_run_notes,
             commands::delete_node,
             commands::generate_experiments_md,
             commands::export_markdown,
             commands::read_figure,
             commands::reveal_in_finder,
+            commands::get_project_settings,
+            commands::pick_code_dir,
+            commands::clear_code_dir,
             commands::quit_app,
             commands::cancel_quit,
             claude_commands::claude_status,

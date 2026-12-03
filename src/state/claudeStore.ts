@@ -7,7 +7,7 @@
  */
 import { create } from "zustand";
 import { api } from "../lib/api";
-import { askPrompt, configPrompt, summaryPrompt } from "../lib/claudePrompts";
+import { askPrompt, configPrompt, runNotesPrompt, summaryPrompt } from "../lib/claudePrompts";
 import { applyClaudeEvent, extractSummaryBody, extractYamlBlock, startTurn, type ClaudeTurn } from "../lib/claudeTranscript";
 import { errorMessage, type ClaudeMode, type ClaudeStatus, type ExperimentNode } from "../lib/types";
 import { runCommand } from "./projectActions";
@@ -133,6 +133,8 @@ interface StartInput {
   nodeId: string | null;
   label: string;
   prompt: string;
+  /** 読むだけで足すフォルダ（実行の記録で実験コードのフォルダを渡す）。 */
+  extraDirs?: string[];
 }
 
 async function start(input: StartInput): Promise<void> {
@@ -143,7 +145,7 @@ async function start(input: StartInput): Promise<void> {
   set((s) => ({ turns: [...s.turns, startTurn({ runId, mode: input.mode, root: input.root, nodeId: input.nodeId, label: input.label })] }));
   try {
     await ensureListening();
-    await api.claudeStart(input.root, { runId, mode: input.mode, prompt: input.prompt, resumeSessionId });
+    await api.claudeStart(input.root, { runId, mode: input.mode, prompt: input.prompt, resumeSessionId, extraDirs: input.extraDirs ?? [] });
   } catch (error) {
     const message = errorMessage(error);
     set((s) => ({
@@ -162,6 +164,18 @@ export function draftSummary(root: string, node: ExperimentNode, base: Experimen
 
 export function draftConfig(root: string, node: ExperimentNode, base: ExperimentNode | null): Promise<void> {
   return start({ mode: "config", root, nodeId: node.id, label: `${node.id} の条件（config.yaml）の変更案`, prompt: configPrompt(node, base) });
+}
+
+/** 実験コードのフォルダとノードのファイルを読んで、実行した内容をまとめてもらう（保存は人が押したとき）。 */
+export function draftRunNotes(root: string, node: ExperimentNode, codeDir: string): Promise<void> {
+  return start({
+    mode: "runNotes",
+    root,
+    nodeId: node.id,
+    label: `${node.id} の実行の記録をまとめる`,
+    prompt: runNotesPrompt(node, codeDir),
+    extraDirs: [codeDir],
+  });
 }
 
 export async function cancelClaude(): Promise<void> {
@@ -185,7 +199,7 @@ export function newConversation(root: string): void {
 /** 下書きの中身（保存するもの）。保存できる形になっていなければ null。 */
 export function draftContent(turn: ClaudeTurn): string | null {
   if (turn.status !== "done" || turn.nodeId === null) return null;
-  if (turn.mode === "summary") {
+  if (turn.mode === "summary" || turn.mode === "runNotes") {
     const body = extractSummaryBody(turn.text);
     return body === "" ? null : body;
   }
@@ -199,7 +213,11 @@ export async function saveDraft(turn: ClaudeTurn): Promise<boolean> {
   const nodeId = turn.nodeId;
   if (content === null || nodeId === null) return false;
   const ok = await runCommand(() =>
-    turn.mode === "summary" ? api.saveSummary(turn.root, nodeId, content) : api.saveConfig(turn.root, nodeId, content),
+    turn.mode === "summary"
+      ? api.saveSummary(turn.root, nodeId, content)
+      : turn.mode === "runNotes"
+        ? api.saveRunNotes(turn.root, nodeId, content)
+        : api.saveConfig(turn.root, nodeId, content),
   );
   if (ok) set((s) => ({ drafts: { ...s.drafts, [turn.runId]: "saved" } }));
   return ok;

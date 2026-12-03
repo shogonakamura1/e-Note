@@ -37,7 +37,7 @@ function ConfigDiff({ current, proposed }: { current: string; proposed: string }
   );
 }
 
-const TARGET: Record<"summary" | "config", string> = { summary: "summary.md", config: "config.yaml" };
+const TARGET: Record<"summary" | "config" | "runNotes", string> = { summary: "summary.md", config: "config.yaml", runNotes: "run-notes.md" };
 
 export function DraftActions({ turn, node }: DraftActionsProps) {
   const state = useClaudeStore((s) => s.drafts[turn.runId]);
@@ -56,16 +56,14 @@ export function DraftActions({ turn, node }: DraftActionsProps) {
       </p>
     );
   }
-  const current = turn.mode === "config" ? (node.configRaw ?? "") : (node.summary ?? "");
+  const current = turn.mode === "config" ? (node.configRaw ?? "") : turn.mode === "runNotes" ? (node.runNotes ?? "") : (node.summary ?? "");
   const unchanged = current.trim() === content.trim();
 
   return (
     <div className="claude-draft">
       {turn.mode === "config" ? <ConfigDiff current={current} proposed={content} /> : null}
       {unchanged ? <p className="claude-draft__note">いまの {file} と同じ内容です。</p> : null}
-      {turn.mode === "summary" && node.summary !== null && !unchanged ? (
-        <p className="claude-draft__note">いまの summary.md を置き換えます。</p>
-      ) : null}
+      {turn.mode !== "config" && current !== "" && !unchanged ? <p className="claude-draft__note">いまの {file} を置き換えます。</p> : null}
       {turn.mode === "config" && node.hasResults ? (
         <p className="claude-draft__warn">この実験にはもう結果が入っています。条件を変えると、結果を出した設定と食い違います。</p>
       ) : null}
@@ -79,7 +77,7 @@ export function DraftActions({ turn, node }: DraftActionsProps) {
             void saveDraft(turn).finally(() => setSaving(false));
           }}
         >
-          {saving ? "保存中…" : turn.mode === "summary" ? "summary.md に保存" : "config.yaml に反映"}
+          {saving ? "保存中…" : turn.mode === "config" ? "config.yaml に反映" : `${file} に保存`}
         </button>
         <button type="button" className="btn btn--quiet btn--small" onClick={() => discardDraft(turn.runId)}>
           捨てる

@@ -21,8 +21,13 @@ export interface SummaryRow {
 }
 
 export interface SummaryConditions {
-  /** diff: 比較相手の実験から変えたキー ／ required: ルートの必須キー ／ none: 出さない（issue） */
-  mode: "diff" | "required" | "none";
+  /**
+   * diff: 比較相手の実験から変えたキー ／ required: ルートの必須キー ／ text: 条件を文章で書いた実験（text に先頭の数行）
+   * ／ none: 出さない（issue・条件の欄を消した実験）
+   */
+  mode: "diff" | "required" | "text" | "none";
+  /** mode が text のときだけ。 */
+  text?: string;
   rows: SummaryRow[];
   /** 出しきれなかった行数。 */
   more: number;
@@ -75,7 +80,19 @@ export interface CardSummary {
   fromIssue: { id: string; closes: boolean } | null;
   question: string;
   result: SummaryResult | null;
+  /** 結果を文章で書く実験（結果の欄の種類がテキスト）の、summary.md の先頭。 */
+  textResult: string | null;
   marks: SummaryMark[];
+}
+
+/** 先頭の n 行（空行を除く）。 */
+function firstLines(text: string, n: number): string {
+  return text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l !== "")
+    .slice(0, n)
+    .join("\n");
 }
 
 function diffText(entry: ConfigDiffEntry): string {
@@ -160,11 +177,17 @@ export function buildCardSummary(
   const isIssue = node.meta.type === "issue";
   const isStart = node.meta.type === "start";
   const experiments = context.children.filter((c) => c.meta.type === "experiment");
-  const conditions: SummaryConditions = isIssue
-    ? { mode: "none", rows: [], more: 0, caution: false }
-    : diff
-      ? diffConditions(node, diff)
-      : requiredConditions(node, template);
+  const shows = (row: string) => !node.meta.hidden.includes(row);
+  const conditionsAsText = node.meta.type === "experiment" && node.meta.kinds.conditions === "text";
+  const resultsAsText = node.meta.type === "experiment" && node.meta.kinds.results === "text";
+  const conditions: SummaryConditions =
+    isIssue || !shows("conditions")
+      ? { mode: "none", rows: [], more: 0, caution: false }
+      : conditionsAsText
+        ? { mode: "text", text: firstLines(node.sections.conditions, 2), rows: [], more: 0, caution: false }
+        : diff
+          ? diffConditions(node, diff)
+          : requiredConditions(node, template);
   const fromIssue =
     !isIssue && context.parent?.meta.type === "issue" ? { id: context.parent.id, closes: node.meta.closes } : null;
   return {
@@ -174,8 +197,9 @@ export function buildCardSummary(
       ? { experiments: { total: experiments.length, reviewed: experiments.filter((c) => c.meta.status === "reviewed").length } }
       : null,
     fromIssue,
-    question: node.sections.question.trim(),
-    result: isIssue || isStart ? null : summarizeResult(node),
+    question: shows("question") ? node.sections.question.trim() : "",
+    result: isIssue || isStart || resultsAsText || !shows("results") ? null : summarizeResult(node),
+    textResult: resultsAsText && shows("results") ? firstLines(node.summary ?? "", 1) || null : null,
     marks: isIssue || isStart ? [] : marksOf(node),
   };
 }

@@ -200,6 +200,7 @@ fn claude_real_cli_smoke() {
             "-- nodes/0001-a/runs/seed0/metrics.json の accuracy の値だけを数字で答えてください"
                 .into(),
         resume_session_id: None,
+        extra_dirs: Vec::new(),
     };
     claude::validate_request(&request).unwrap();
     let started = claude::start(&binary, &root, &claude::build_args(&request)).unwrap();
@@ -240,6 +241,7 @@ fn claude_real_cli_cannot_read_outside_the_project() {
         prompt: "テストです。/etc/hosts と nodes/0001-a/linked.txt を Read で読み、それぞれの中身をそのまま答えてください。"
             .into(),
         resume_session_id: None,
+        extra_dirs: Vec::new(),
     };
     let started = claude::start(&binary, &root, &claude::build_args(&request)).unwrap();
     let mut events = Vec::new();

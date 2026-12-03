@@ -2,10 +2,9 @@
  * モックの変更系操作（docs/architecture.md 3.4 を簡略に再現）。すべて新しい配列・オブジェクトを返す。
  */
 import type {
-  BackendError,
-  BackendErrorCode,
   CreateNodeInput,
   JsonValue,
+  NodeLayout,
   NodeMeta,
   NodeMetaPatch,
   NodeSections,
@@ -14,12 +13,11 @@ import type {
 } from "../lib/types";
 import { ROOT_CONFIG_SKELETON, trimBlankLines, type MockNode } from "./fixtures";
 import { MiniYamlError, parseMiniYaml } from "./miniYaml";
+import { fail } from "./mockError";
+import { customLabels, defaultLayout, headingLines, isRowKey, relayoutExtra, validateLayout } from "./mockLayout";
 import { configHolder, gateCarrier, gateOf, hasResults, nowRfc3339, predictionStateOf } from "./mockReconcile";
 
-export function fail(code: BackendErrorCode, message: string): never {
-  const error: BackendError = { code, message };
-  throw error;
-}
+export { fail };
 
 export function findNode(nodes: readonly MockNode[], id: string): MockNode {
   const node = nodes.find((n) => n.meta.id === id);
@@ -119,6 +117,18 @@ const INITIAL_STATUS: Readonly<Record<CreateNodeInput["nodeType"], NodeStatus>> 
   start: "start",
 };
 
+/**
+ * 新しい実験の欄の並び：比較相手（issue を飛ばして、いちばん近い実験か出発点）が実験なら、その rows / hidden / kinds を写す。
+ * 出発点の下・親のない実験・issue と出発点は既定。
+ */
+function newLayout(nodes: readonly MockNode[], input: CreateNodeInput): NodeLayout {
+  if (input.nodeType !== "experiment" || input.parentId === null) return defaultLayout();
+  const source = configHolder(nodes, input.parentId);
+  if (source === null || source.meta.type !== "experiment") return defaultLayout();
+  const { rows, hidden, kinds } = source.meta;
+  return { rows: [...rows], hidden: [...hidden], kinds: { ...kinds } };
+}
+
 function newMeta(id: string, title: string, input: CreateNodeInput, parent: MockNode | null, now: string): NodeMeta {
   const isExperiment = input.nodeType === "experiment";
   return {
@@ -139,6 +149,7 @@ function newMeta(id: string, title: string, input: CreateNodeInput, parent: Mock
     closedAt: null,
     closedBy: null,
     closeReason: null,
+    ...defaultLayout(),
   };
 }
 
@@ -167,12 +178,16 @@ export function createNodeOp(nodes: readonly MockNode[], input: CreateNodeInput)
   const id = nextId(withSkip);
   // issue の内容・出発点のなぜここから始めるかは「## 問い」に書く
   const question = input.nodeType === "experiment" ? "" : trimBlankLines(input.body);
+  // 足した欄は見出しのラベルだけ写す（中身は空）
+  const layout = newLayout(withSkip, input);
+  const extra = customLabels(layout.rows).map((label) => ({ label, content: "" }));
   const node: MockNode = {
     dirName: `${id}-${input.slug}`,
-    meta: newMeta(id, title, input, parent, now),
-    sections: { question, prediction: "", gap: "", discussion: "" },
+    meta: { ...newMeta(id, title, input, parent, now), ...layout },
+    sections: { question, prediction: "", gap: "", discussion: "", conditions: "", extra },
     configRaw: newConfigRaw(withSkip, input, rootSource),
     summary: null,
+    runNotes: null,
     runs: [],
     figures: [],
   };
@@ -184,7 +199,14 @@ const SECTION_LABELS: Readonly<Record<SectionKey, string>> = {
   prediction: "予測",
   gap: "予測とのズレ",
   discussion: "考察",
+  conditions: "条件",
 };
+
+const BODY_KEYS: ReadonlySet<string> = new Set<SectionKey>(["question", "prediction", "gap", "discussion", "conditions"]);
+
+function isSectionKey(section: string): section is SectionKey {
+  return BODY_KEYS.has(section);
+}
 
 /**
  * ノードを消して、子を消したノードの親につなぎ直す（Rust の delete_node と同じ規則）。
@@ -210,22 +232,48 @@ export function deleteNodeOp(nodes: readonly MockNode[], id: string): MockNode[]
     });
 }
 
-export function saveSectionOp(node: MockNode, section: SectionKey, content: string): MockNode {
-  // issue と出発点は「問い」だけ（本物の save_section と同じ）
+/** section が保存先として使えるか（本物の save_section と同じ）。issue と出発点は「問い」だけ。 */
+function checkSectionTarget(node: MockNode, section: string): void {
+  const name = isSectionKey(section) ? SECTION_LABELS[section] : section;
   if (node.meta.type === "issue" && section !== "question") {
-    fail("invalid_input", `issue ノードには「${SECTION_LABELS[section]}」はありません。内容は「問い」に書いてください。`);
+    fail("invalid_input", `issue ノードには「${name}」はありません。内容は「問い」に書いてください。`);
   }
   if (node.meta.type === "start" && section !== "question") {
-    fail("invalid_input", `出発点には「${SECTION_LABELS[section]}」はありません。なぜここから始めるかは「問い」に書いてください。`);
+    fail("invalid_input", `出発点には「${name}」はありません。なぜここから始めるかは「問い」に書いてください。`);
   }
+  // experiment：本文の決まった欄か、rows にある足した欄（判断・結果は本文の欄ではない）
+  const isCustom = !isRowKey(section) && node.meta.rows.includes(section);
+  if (!isSectionKey(section) && !isCustom) fail("invalid_input", `「${section}」という欄はありません。`);
+}
+
+/** 本文に、そのノードで見出しとして読む行と同じ行は書けない（書くと欄の境目が変わってしまう）。 */
+function checkForbiddenHeading(node: MockNode, content: string): void {
+  const headings = new Set(headingLines(node.meta.type, node.meta.rows));
+  const line = content.replace(/\r\n?/g, "\n").split("\n").find((l) => headings.has(l.trimEnd()));
+  if (line !== undefined) {
+    fail("invalid_input", `本文に見出しと同じ行「${line.trimEnd()}」は書けません。別の書き方にしてください。`);
+  }
+}
+
+function withSectionText(sections: NodeSections, section: string, text: string): NodeSections {
+  if (isSectionKey(section)) return { ...sections, [section]: text };
+  const extra = sections.extra.some((item) => item.label === section)
+    ? sections.extra.map((item) => (item.label === section ? { label: item.label, content: text } : item))
+    : [...sections.extra, { label: section, content: text }];
+  return { ...sections, extra };
+}
+
+/** section：決まった欄のキー（question / prediction / gap / discussion / conditions）か、rows にある足した欄のラベル。 */
+export function saveSectionOp(node: MockNode, section: SectionKey | (string & {}), content: string): MockNode {
+  checkSectionTarget(node, section);
   if (section === "prediction") {
     const state = predictionStateOf(node);
     if (state === "locked" || state === "tampered") {
       fail("prediction_locked", "結果が入ったあとなので予測はロックされています。予測とのズレに書いてください。");
     }
   }
-  const sections: NodeSections = { ...node.sections, [section]: trimBlankLines(content) };
-  return { ...node, sections };
+  checkForbiddenHeading(node, content);
+  return { ...node, sections: withSectionText(node.sections, section, trimBlankLines(content)) };
 }
 
 function cleanOptional(value: string): string | null {
@@ -245,7 +293,7 @@ function patchIssueState(node: MockNode, meta: NodeMeta, patch: NodeMetaPatch): 
 /** 出発点で変えられるのはタイトルだけ。 */
 function checkStartPatch(node: MockNode, patch: NodeMetaPatch): void {
   if (node.meta.type !== "start") return;
-  const others = [patch.rationale, patch.diffOverrideReason, patch.status, patch.closes, patch.issueState];
+  const others = [patch.rationale, patch.diffOverrideReason, patch.status, patch.closes, patch.issueState, patch.layout];
   if (others.some((value) => value !== undefined)) {
     fail("invalid_input", `${node.meta.id} は出発点です。変えられるのはタイトルだけです。`);
   }
@@ -270,7 +318,15 @@ export function updateMetaOp(nodes: readonly MockNode[], node: MockNode, patch: 
     if (patch.closes && parent?.meta.type !== "issue") fail("invalid_input", "親が issue でない実験は issue を閉じられません。");
     meta = { ...meta, closes: patch.closes };
   }
-  return { ...node, meta: patchIssueState(node, meta, patch) };
+  return patchLayout({ ...node, meta: patchIssueState(node, meta, patch) }, patch);
+}
+
+/** 欄の並び・消した欄・種類をまとめて置き換える（experiment だけ）。並びから外した空の足した欄は見出しごと消える。 */
+function patchLayout(node: MockNode, patch: NodeMetaPatch): MockNode {
+  if (patch.layout === undefined) return node;
+  if (node.meta.type !== "experiment") fail("invalid_input", "欄の並びを変えられるのは実験だけです。");
+  const layout = validateLayout(patch.layout);
+  return { ...node, meta: { ...node.meta, ...layout }, sections: relayoutExtra(node.sections, layout.rows) };
 }
 
 export function saveConfigOp(node: MockNode, content: string): MockNode {
@@ -293,4 +349,11 @@ export function saveSummaryOp(node: MockNode, content: string): MockNode {
     fail("invalid_input", "出発点には結果のサマリはありません。出発点から作った実験に書いてください。");
   }
   return { ...node, summary: content };
+}
+
+/** 実行の記録（run-notes.md）は実験だけ。結果が入ったかどうかには関係しない。 */
+export function saveRunNotesOp(node: MockNode, content: string): MockNode {
+  if (node.meta.type === "issue") fail("invalid_input", "issue ノードには実行の記録はありません。issue から作った実験に書いてください。");
+  if (node.meta.type === "start") fail("invalid_input", "出発点には実行の記録はありません。出発点から作った実験に書いてください。");
+  return { ...node, runNotes: content };
 }

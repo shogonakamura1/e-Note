@@ -91,9 +91,46 @@ export interface NodeMeta {
   closedBy: string | null;
   /** issue のみ。閉じた理由。開いていれば null。 */
   closeReason: IssueCloseReason | null;
+  /**
+   * experiment のページの欄の並び（2026-12-03）。builtin のキー（RowKey）か、足した欄のラベル。
+   * 読むときに補ったあとの値（prediction / gap / discussion は必ず入る）。experiment 以外は既定の並び。
+   */
+  rows: string[];
+  /** 消した（隠した）欄。中身は残る。prediction / gap / discussion は入らない。 */
+  hidden: string[];
+  /** 条件と結果の欄の中身の種類。 */
+  kinds: RowKinds;
 }
 
-/** node.md 本文の4セクション。前後の空行を除いた本文。 */
+/** experiment のページの決まった欄。 */
+export type RowKey = "rationale" | "question" | "prediction" | "conditions" | "results" | "gap" | "discussion";
+
+/** 消せない欄（ブレーキに使う）。 */
+export const FIXED_ROWS: readonly RowKey[] = ["prediction", "gap", "discussion"];
+
+/** 既定の並び。 */
+export const DEFAULT_ROWS: readonly RowKey[] = ["rationale", "question", "prediction", "conditions", "results", "gap", "discussion"];
+
+/**
+ * 条件と結果の中身の種類。
+ * - conditions: config＝config.yaml と比較相手との差分 ／ text＝`## 条件` の文章（例：Claude に投げたプロンプト）
+ * - results: runs＝runs/ の表と図＋summary.md ／ text＝summary.md だけ
+ */
+export interface RowKinds {
+  conditions: "config" | "text";
+  results: "runs" | "text";
+}
+
+export const DEFAULT_KINDS: RowKinds = { conditions: "config", results: "runs" };
+
+/** 欄の並び・消した欄・種類をまとめて置き換える（NodeMetaPatch.layout）。 */
+export interface NodeLayout {
+  rows: string[];
+  hidden: string[];
+  kinds: RowKinds;
+}
+
+/** node.md 本文の欄。前後の空行を除いた本文。 */
 export interface NodeSections {
   /** ## 問い */
   question: string;
@@ -103,9 +140,14 @@ export interface NodeSections {
   gap: string;
   /** ## 考察 */
   discussion: string;
+  /** ## 条件（条件の欄を文章にしたとき。experiment だけ） */
+  conditions: string;
+  /** 足した欄（`## <ラベル>`）。rows の順。experiment だけ */
+  extra: Array<{ label: string; content: string }>;
 }
 
-export type SectionKey = keyof NodeSections;
+/** 本文の決まった欄のキー（saveSection の section には、これか足した欄のラベルを渡す）。 */
+export type SectionKey = "question" | "prediction" | "gap" | "discussion" | "conditions";
 
 export interface RunData {
   /** runs/ 直下のフォルダ名（例: seed0）。 */
@@ -153,6 +195,8 @@ export interface ExperimentNode {
   configError: string | null;
   /** summary.md の中身。無ければ null。 */
   summary: string | null;
+  /** run-notes.md の中身（Claude がまとめた「実行した内容」）。無ければ null。experiment だけ。 */
+  runNotes: string | null;
   runs: RunData[];
   /** figures/ 内の画像ファイル名。 */
   figures: string[];
@@ -255,6 +299,14 @@ export interface NodeMetaPatch {
   closes?: boolean;
   /** issue のみ。閉じる（理由つき）か、開き直す。 */
   issueState?: IssueStatePatch;
+  /** experiment のみ。欄の並び・消した欄・種類をまとめて置き換える。 */
+  layout?: NodeLayout;
+}
+
+/** アプリの設定（機械ごと。プロジェクトのファイルには書かない）。 */
+export interface ProjectSettings {
+  /** 実験コードのフォルダ（Claude が「実行の記録」をまとめるときに読む）。未設定なら null。 */
+  codeDir: string | null;
 }
 
 export type IssueStatePatch =
@@ -275,7 +327,7 @@ export type IssueStatePatch =
  * - summary: 結果サマリ（summary.md）の下書き
  * - config: 判断理由に沿った config.yaml の変更案
  */
-export type ClaudeMode = "ask" | "summary" | "config";
+export type ClaudeMode = "ask" | "summary" | "config" | "runNotes";
 
 export interface ClaudeStatus {
   /** claude CLI が見つかった。 */
@@ -294,6 +346,8 @@ export interface ClaudeRequest {
   prompt: string;
   /** ask のみ：続けて聞くときの会話の id（UUID）。null なら新しい会話。 */
   resumeSessionId: string | null;
+  /** 読むだけで足すフォルダ（claude の --add-dir）。存在するフォルダの絶対パスだけ。 */
+  extraDirs: string[];
 }
 
 /**

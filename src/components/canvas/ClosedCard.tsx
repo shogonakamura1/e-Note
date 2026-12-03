@@ -61,6 +61,9 @@ interface ConditionsProps {
 function Conditions({ summary }: ConditionsProps) {
   const { conditions } = summary;
   if (conditions.mode === "none") return null;
+  if (conditions.mode === "text") {
+    return conditions.text ? <span className="closed-card__conditions closed-card__conditions--text">{conditions.text}</span> : null;
+  }
   if (conditions.rows.length === 0) {
     return <span className="closed-card__conditions is-empty">{conditions.mode === "diff" ? "親と同じ条件" : "条件なし"}</span>;
   }
@@ -169,7 +172,9 @@ export function ClosedCard({ node, onFocusCard }: ClosedCardProps) {
         </span>
       ) : (
         <span className="closed-card__result" id={ids.result}>
-          {summary.result ? (
+          {summary.textResult ? (
+            <span className="closed-card__text-result">{summary.textResult}</span>
+          ) : summary.result ? (
             <>
               <span className="closed-card__metric">{summary.result.metric}</span> {summary.result.value}
               <span className="closed-card__runs">{summary.result.runs} run</span>

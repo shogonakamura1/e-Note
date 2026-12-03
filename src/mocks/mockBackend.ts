@@ -11,11 +11,24 @@ import type {
   ConfigTemplate,
   ExperimentsMdState,
   ProjectIssue,
+  ProjectSettings,
   ProjectSnapshot,
   RecentProject,
 } from "../lib/types";
 import { DEFAULT_TEMPLATE, SAMPLE_NAME, SAMPLE_ROOT, loadSampleNodes, loadSampleTemplate, type MockNode } from "./fixtures";
-import { createNodeOp, deleteNodeOp, fail, findNode, parseConfig, replaceNode, saveConfigOp, saveSectionOp, saveSummaryOp, updateMetaOp } from "./mockOps";
+import {
+  createNodeOp,
+  deleteNodeOp,
+  fail,
+  findNode,
+  parseConfig,
+  replaceNode,
+  saveConfigOp,
+  saveRunNotesOp,
+  saveSectionOp,
+  saveSummaryOp,
+  updateMetaOp,
+} from "./mockOps";
 import { applyCloses, gateOf, hasResults, isExperiment, nowRfc3339, predictionStateOf, reconcileNode } from "./mockReconcile";
 import { installMockControls } from "./mockControls";
 import { createMockClaude } from "./mockClaude";
@@ -38,6 +51,8 @@ export interface MockStore {
   exitHandler: (() => Promise<boolean>) | null;
   /** true のあいだ、書き込み系がすべて失敗する（保存失敗の画面を確かめる用）。 */
   failWrites: boolean;
+  /** 実験コードのフォルダ（アプリの設定。プロジェクトの root ごと）。 */
+  codeDirs: Map<string, string>;
 }
 
 const LATENCY_MS = 40;
@@ -102,6 +117,7 @@ export function toSnapshot(project: MockProject): ProjectSnapshot {
         config,
         configError: error,
         summary: n.summary,
+        runNotes: isExperiment(n) ? n.runNotes : null,
         // runs/ を読むのは実験だけ（issue・出発点に置かれた結果は読まない）
         runs: isExperiment(n) ? n.runs : [],
         figures: n.figures,
@@ -141,7 +157,15 @@ function touchRecent(recent: readonly RecentProject[], project: MockProject): Re
 }
 
 export function createMockBackend(): Backend {
-  const store: MockStore = { project: null, recent: initialRecent(), exports: [], exitHandler: null, failWrites: false };
+  const store: MockStore = {
+    project: null,
+    recent: initialRecent(),
+    exports: [],
+    exitHandler: null,
+    failWrites: false,
+    codeDirs: new Map(),
+  };
+  const settingsOf = (root: string): ProjectSettings => ({ codeDir: store.codeDirs.get(root) ?? null });
   const handlers = new Set<(snapshot: ProjectSnapshot) => void>();
 
   const emit = () => {
@@ -227,6 +251,26 @@ export function createMockBackend(): Backend {
       await delay(LATENCY_MS);
       requireTarget(store, root);
       return updateNode(nodeId, (n) => saveSummaryOp(n, content));
+    },
+    async saveRunNotes(root, nodeId, content) {
+      await delay(LATENCY_MS);
+      requireTarget(store, root);
+      return updateNode(nodeId, (n) => saveRunNotesOp(n, content));
+    },
+    async getProjectSettings(root) {
+      await delay(LATENCY_MS);
+      return settingsOf(root);
+    },
+    async pickCodeDir(root) {
+      await delay(LATENCY_MS);
+      // フォルダを選ぶダイアログの代わり：プロジェクトの隣の決まったフォルダを選んだことにする
+      store.codeDirs.set(root, `${root}-code`);
+      return settingsOf(root);
+    },
+    async clearCodeDir(root) {
+      await delay(LATENCY_MS);
+      store.codeDirs.delete(root);
+      return { codeDir: null };
     },
     async generateExperimentsMd(root, overwrite) {
       await delay(LATENCY_MS);

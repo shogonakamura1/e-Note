@@ -1,5 +1,6 @@
 /** 判断理由（rationale）。ルートは「なぜここから始めるか」、子は「親 0001 からの判断」。 */
 import type { ExperimentNode } from "../../lib/types";
+import type { ReactNode } from "react";
 import { openCard } from "../../state/projectActions";
 import { PageRow } from "./PageRow";
 import { PenField } from "./PenField";
@@ -10,11 +11,12 @@ export interface RationaleRowProps {
   parent: ExperimentNode | null;
   isOrphan: boolean;
   onSave: (value: string) => Promise<void>;
+  tools?: ReactNode;
 }
 
 const FIELD_ID = "field-rationale";
 
-export function RationaleRow({ node, parent, isOrphan, onSave }: RationaleRowProps) {
+export function RationaleRow({ node, parent, isOrphan, onSave, tools }: RationaleRowProps) {
   const label = !parent
     ? "なぜここから始めるか"
     : parent.meta.type === "start"
@@ -29,7 +31,7 @@ export function RationaleRow({ node, parent, isOrphan, onSave }: RationaleRowPro
   ) : null;
 
   return (
-    <PageRow label={label} note={note} voice="pen" htmlFor={FIELD_ID} className="page-row--rationale">
+    <PageRow label={label} note={note} voice="pen" htmlFor={FIELD_ID} className="page-row--rationale" tools={tools}>
       <PenField
         fieldId={FIELD_ID}
         label={label}
