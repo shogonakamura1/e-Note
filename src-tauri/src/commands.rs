@@ -198,6 +198,16 @@ pub async fn save_summary(
     })
 }
 
+/// ノードを消す。子は消したノードの親につなぎ直し、フォルダはゴミ箱に移す。
+#[tauri::command]
+pub async fn delete_node(
+    state: State<'_, AppState>,
+    root: String,
+    node_id: String,
+) -> AppResult<ProjectSnapshot> {
+    state.with_project_at(&root, |root, now| ops::delete_node(root, &node_id, now))
+}
+
 #[tauri::command]
 pub async fn generate_experiments_md(
     state: State<'_, AppState>,

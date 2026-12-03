@@ -5,7 +5,7 @@ use crate::frontmatter;
 use crate::fsutil::{is_hidden_name, natural_cmp, parse_node_dir_name, rel_path};
 use crate::model::{
     ConfigTemplate, ExperimentNode, ExperimentsMdState, GateState, NodeMeta, NodeSections,
-    PredictionState, ProjectIssue, ProjectSnapshot, RunData,
+    NodeType, PredictionState, ProjectIssue, ProjectSnapshot, RunData,
 };
 use crate::reconcile::derive_states;
 use crate::sections;
@@ -281,14 +281,21 @@ fn build_node(
     issues: &mut Vec<ProjectIssue>,
 ) -> ExperimentNode {
     let id = meta.id.clone();
-    let (config, runs) = if meta.is_issue() {
-        warn_issue_extras(root, dir, &id, issues);
-        (ConfigRead::none(), Vec::new())
+    warn_unread_extras(root, dir, &id, meta.node_type, issues);
+    let config = if meta.has_config() {
+        read_config(root, dir, &id, issues)
     } else {
-        (
-            read_config(root, dir, &id, issues),
-            read_runs(root, dir, &id, issues),
-        )
+        ConfigRead::none()
+    };
+    let runs = if meta.is_experiment() {
+        read_runs(root, dir, &id, issues)
+    } else {
+        Vec::new()
+    };
+    let summary = if meta.is_start() {
+        None
+    } else {
+        read_summary(root, dir, &id, issues)
     };
     let has_results = runs.iter().any(|r| r.metrics.is_some());
     derive_states(ExperimentNode {
@@ -299,7 +306,7 @@ fn build_node(
         config_raw: config.raw,
         config: config.value,
         config_error: config.error,
-        summary: read_summary(root, dir, &id, issues),
+        summary,
         runs,
         figures: read_figures(dir),
         has_results,
@@ -308,15 +315,35 @@ fn build_node(
     })
 }
 
-/// issue は config.yaml・runs/ を持たない。置かれていたら読まずに知らせる（AI が結果を置き間違えたなど）。
-fn warn_issue_extras(root: &Path, dir: &Path, id: &str, issues: &mut Vec<ProjectIssue>) {
-    for (name, what) in [("runs", "結果"), (CONFIG_YAML, "条件")] {
+/// issue は config.yaml・runs/ を、start は runs/・summary.md を持たない。
+/// 置かれていたら読まずに知らせる（AI が結果を置き間違えたなど）。
+fn warn_unread_extras(
+    root: &Path,
+    dir: &Path,
+    id: &str,
+    node_type: NodeType,
+    issues: &mut Vec<ProjectIssue>,
+) {
+    let (kind, extras, hint) = match node_type {
+        NodeType::Experiment => return,
+        NodeType::Issue => (
+            "issue ノード",
+            [("runs", "結果"), (CONFIG_YAML, "条件")],
+            "結果や条件は issue から作った実験ノードに置いてください",
+        ),
+        NodeType::Start => (
+            "出発点",
+            [("runs", "結果"), (SUMMARY_MD, "サマリ")],
+            "結果やサマリは出発点から作った実験ノードに置いてください",
+        ),
+    };
+    for (name, what) in extras {
         let path = dir.join(name);
         if path.exists() {
             issues.push(ProjectIssue::warning(
                 Some(id),
                 &rel_path(root, &path),
-                format!("issue ノードの{what}（{name}）は読みません。結果や条件は issue から作った実験ノードに置いてください"),
+                format!("{kind}の{what}（{name}）は読みません。{hint}"),
             ));
         }
     }
@@ -541,11 +568,16 @@ fn check_parents(nodes: &[ExperimentNode], issues: &mut Vec<ProjectIssue>) {
         .iter()
         .map(|n| (n.id.as_str(), n.meta.parent.as_deref()))
         .collect();
-    let is_issue = |id: &str| nodes.iter().any(|n| n.id == id && n.meta.is_issue());
+    let type_of = |id: &str| nodes.iter().find(|n| n.id == id).map(|n| n.meta.node_type);
     for node in nodes {
         let path = format!("{NODES_DIR}/{}/{NODE_MD}", node.dir_name);
         match node.meta.parent.as_deref() {
             None => {}
+            Some(p) if node.meta.is_start() => issues.push(ProjectIssue::warning(
+                Some(&node.id),
+                &path,
+                format!("出発点は親を持てません（parent に {p} が書かれています）"),
+            )),
             Some(p) if !parents.contains_key(p) => issues.push(ProjectIssue::warning(
                 Some(&node.id),
                 &path,
@@ -556,11 +588,20 @@ fn check_parents(nodes: &[ExperimentNode], issues: &mut Vec<ProjectIssue>) {
                 &path,
                 "親子関係が循環しています。ルートとして表示します",
             )),
-            Some(p) if node.meta.is_issue() && is_issue(p) => issues.push(ProjectIssue::warning(
-                Some(&node.id),
-                &path,
-                format!("issue の下に issue は置けません（親 {p} も issue です）"),
-            )),
+            Some(p) if node.meta.is_issue() && type_of(p) == Some(NodeType::Issue) => {
+                issues.push(ProjectIssue::warning(
+                    Some(&node.id),
+                    &path,
+                    format!("issue の下に issue は置けません（親 {p} も issue です）"),
+                ))
+            }
+            Some(p) if node.meta.is_issue() && type_of(p) == Some(NodeType::Start) => {
+                issues.push(ProjectIssue::warning(
+                    Some(&node.id),
+                    &path,
+                    format!("出発点の下に issue は置けません（親 {p} は出発点です）"),
+                ))
+            }
             Some(_) => {}
         }
     }

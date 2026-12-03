@@ -55,6 +55,11 @@ export interface Backend {
   /** YAML として読めない内容は `parse` で失敗し、ファイルは変わらない。 */
   saveConfig(root: string, nodeId: string, content: string): Promise<ProjectSnapshot>;
   saveSummary(root: string, nodeId: string, content: string): Promise<ProjectSnapshot>;
+  /**
+   * ノードを消す（フォルダはゴミ箱へ。完全には消さない）。子は消したノードの親につなぎ直す（親が無ければ親なし）。
+   * issue が issue・出発点の下に入ることになるなら `invalid_input` で何もしない。issue から外れた実験の closes は false にする。
+   */
+  deleteNode(root: string, nodeId: string): Promise<ProjectSnapshot>;
 
   /** 既存の EXPERIMENTS.md と内容が違うときは overwrite=true でないと `already_exists`。 */
   generateExperimentsMd(root: string, overwrite: boolean): Promise<ProjectSnapshot>;
@@ -108,6 +113,7 @@ const tauriBackend: Backend = {
   updateNodeMeta: (root, nodeId, patch) => invoke("update_node_meta", { root, nodeId, patch }),
   saveConfig: (root, nodeId, content) => invoke("save_config", { root, nodeId, content }),
   saveSummary: (root, nodeId, content) => invoke("save_summary", { root, nodeId, content }),
+  deleteNode: (root, nodeId) => invoke("delete_node", { root, nodeId }),
 
   generateExperimentsMd: (root, overwrite) =>
     invoke("generate_experiments_md", { root, overwrite }),
@@ -182,6 +188,7 @@ export const api: Backend = {
     loadBackend().then((b) => b.saveConfig(root, nodeId, content)),
   saveSummary: (root, nodeId, content) =>
     loadBackend().then((b) => b.saveSummary(root, nodeId, content)),
+  deleteNode: (root, nodeId) => loadBackend().then((b) => b.deleteNode(root, nodeId)),
 
   generateExperimentsMd: (root, overwrite) =>
     loadBackend().then((b) => b.generateExperimentsMd(root, overwrite)),

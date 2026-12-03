@@ -6,7 +6,7 @@ import { api } from "../lib/api";
 import type { ProjectSnapshot } from "../lib/types";
 import { flushPendingSaves } from "./pendingSaves";
 import { useProjectStore } from "./projectStore";
-import { reportError } from "./toastStore";
+import { notify, reportError } from "./toastStore";
 
 const store = () => useProjectStore.getState();
 
@@ -161,6 +161,26 @@ export async function runCommand(
 export async function runSave(save: () => Promise<void>): Promise<boolean> {
   try {
     await save();
+    return true;
+  } catch (error) {
+    reportError(error);
+    return false;
+  }
+}
+
+/**
+ * ノードを消す（フォルダはゴミ箱へ。子は消したノードの親につなぎ直す）。保存できない欄が残っていれば消さない。
+ * 消したノードを開いていたら閉じる。
+ */
+export async function deleteNode(id: string): Promise<boolean> {
+  const root = store().snapshot?.root ?? null;
+  if (root === null) return false;
+  if (!(await flushPendingSaves())) return false;
+  try {
+    const snapshot = await api.deleteNode(root, id);
+    if (store().openId === id) store().setOpen(null);
+    store().applySnapshot(snapshot);
+    notify(`${id} をゴミ箱に移しました`);
     return true;
   } catch (error) {
     reportError(error);

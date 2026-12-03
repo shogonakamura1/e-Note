@@ -15,8 +15,8 @@ import type {
   RecentProject,
 } from "../lib/types";
 import { DEFAULT_TEMPLATE, SAMPLE_NAME, SAMPLE_ROOT, loadSampleNodes, loadSampleTemplate, type MockNode } from "./fixtures";
-import { createNodeOp, fail, findNode, parseConfig, replaceNode, saveConfigOp, saveSectionOp, updateMetaOp } from "./mockOps";
-import { applyCloses, gateOf, hasResults, nowRfc3339, predictionStateOf, reconcileNode } from "./mockReconcile";
+import { createNodeOp, deleteNodeOp, fail, findNode, parseConfig, replaceNode, saveConfigOp, saveSectionOp, saveSummaryOp, updateMetaOp } from "./mockOps";
+import { applyCloses, gateOf, hasResults, isExperiment, nowRfc3339, predictionStateOf, reconcileNode } from "./mockReconcile";
 import { installMockControls } from "./mockControls";
 import { createMockClaude } from "./mockClaude";
 
@@ -102,7 +102,8 @@ export function toSnapshot(project: MockProject): ProjectSnapshot {
         config,
         configError: error,
         summary: n.summary,
-        runs: n.runs,
+        // runs/ を読むのは実験だけ（issue・出発点に置かれた結果は読まない）
+        runs: isExperiment(n) ? n.runs : [],
         figures: n.figures,
         hasResults: hasResults(n),
         predictionState: predictionStateOf(n),
@@ -217,10 +218,15 @@ export function createMockBackend(): Backend {
       requireTarget(store, root);
       return updateNode(nodeId, (n) => saveConfigOp(n, content));
     },
+    async deleteNode(root, nodeId) {
+      await delay(LATENCY_MS);
+      requireTarget(store, root);
+      return commit((p) => ({ ...p, nodes: deleteNodeOp(p.nodes, nodeId) }));
+    },
     async saveSummary(root, nodeId, content) {
       await delay(LATENCY_MS);
       requireTarget(store, root);
-      return updateNode(nodeId, (n) => ({ ...n, summary: content }));
+      return updateNode(nodeId, (n) => saveSummaryOp(n, content));
     },
     async generateExperimentsMd(root, overwrite) {
       await delay(LATENCY_MS);

@@ -12,6 +12,7 @@ import { OrphanNotes } from "./OrphanNotes";
 import { PageRow } from "./PageRow";
 import { PenField } from "./PenField";
 import { TitleInput } from "./TitleInput";
+import { DeleteNodeButton } from "./DeleteNodeButton";
 
 export interface IssuePageProps {
   node: ExperimentNode;
@@ -47,6 +48,7 @@ function IssueHeader({ node, saveMeta }: IssueHeaderProps) {
         <button type="button" className="btn btn--quiet" onClick={() => void revealInFinder(node.id)}>
           Finder で表示
         </button>
+        <DeleteNodeButton node={node} />
         <button type="button" className="btn btn--quiet node-header__close" onClick={() => void closeCard()} title="カードを閉じる（Esc）">
           閉じる
         </button>

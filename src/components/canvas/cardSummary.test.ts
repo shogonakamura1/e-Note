@@ -132,3 +132,29 @@ describe("buildCardSummary: issue", () => {
     expect(s.fromIssue).toBeNull();
   });
 });
+
+describe("buildCardSummary: 出発点", () => {
+  it("必須キーの条件・なぜここから始めるか・始めた実験の数を出し、結果と印は出さない", () => {
+    const start = makeNode({
+      id: "0005",
+      meta: { type: "start", status: "start" },
+      sections: { question: "新しいデータが届いた" },
+      config: parentConfig,
+    });
+    const children = [
+      makeNode({ id: "0006", parent: "0005", meta: { status: "reviewed" } }),
+      makeNode({ id: "0007", parent: "0005" }),
+    ];
+    const s = buildCardSummary(start, null, template, { parent: null, children });
+    expect(s.conditions.mode).toBe("required");
+    expect(s.question).toBe("新しいデータが届いた");
+    expect(s.start).toEqual({ experiments: { total: 2, reviewed: 1 } });
+    expect(s.issue).toBeNull();
+    expect(s.result).toBeNull();
+    expect(s.marks).toEqual([]);
+  });
+
+  it("出発点でないノードでは start は null", () => {
+    expect(buildCardSummary(makeNode({ id: "0001", config: parentConfig }), null, template).start).toBeNull();
+  });
+});

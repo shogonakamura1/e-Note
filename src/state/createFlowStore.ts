@@ -1,8 +1,9 @@
 /**
- * ノードを作る流れ（docs/architecture.md 6.6）。作れるものは 2 種類：
+ * ノードを作る流れ（docs/architecture.md 6.6）。作れるものは 3 種類：
  * - 実験：ゲートを持つノード（親が実験ならその親、親が issue ならその issue の親の実験）の gate を見る。
- *   required ならゲート → （スキップ入力）→ 作成フォーム
+ *   required ならゲート → （スキップ入力）→ 作成フォーム。出発点の下の実験にはゲートが無い
  * - issue：いつでも書ける（ゲートなし）。すぐ issue の作成フォーム
+ * - 出発点：新しい木の最初のノード（なぜここから始めるか）。親なし・ゲートなし。すぐ作成フォーム
  *
  * スキップはここに持っておくだけで、実験が作られるときに createNode の parentSkip で一緒に送る。
  * 途中でやめたら何も記録しない。
@@ -15,11 +16,11 @@ import { flushPendingSaves } from "./pendingSaves";
 import { useProjectStore } from "./projectStore";
 
 export type CreateStep = "gate" | "skip" | "form";
-export type CreateKind = "experiment" | "issue";
+export type CreateKind = "experiment" | "issue" | "start";
 
 export interface CreateFlow {
   kind: CreateKind;
-  /** null なら親なし（ルートの実験・どの実験にも属さない issue）。 */
+  /** null なら親なし（出発点・どの実験にも属さない issue）。 */
   parentId: string | null;
   /** ゲートを持つノード（実験を作るときだけ。無ければ null）。 */
   carrierId: string | null;
@@ -53,6 +54,8 @@ export function gateCarrierOf(parentId: string | null): ExperimentNode | null {
   const parent = byId.get(parentId);
   if (!parent) return null;
   if (parent.meta.type === "experiment") return parent;
+  // 出発点の下にはゲートが無い（ファイルで出発点に親が書かれていても、その先はたどらない）
+  if (parent.meta.type === "start") return null;
   const carrier = nearestExperimentAncestor(tree, parentId);
   return carrier === null ? null : (byId.get(carrier) ?? null);
 }
@@ -78,6 +81,11 @@ async function begin(kind: CreateKind, parentId: string | null): Promise<void> {
 /** 「実験を作る」。parentId は実験か issue（issue から実験を生やす）か null（ルート）。 */
 export function startCreateExperiment(parentId: string | null): Promise<void> {
   return begin("experiment", parentId);
+}
+
+/** 新しい木を始める（出発点を作る）。新しい木の入口はすべてこれ。 */
+export function startCreateStart(): Promise<void> {
+  return begin("start", null);
 }
 
 /** 「issue を書く」。parentId は実験か null（どの実験にも属さない issue）。ゲートはかけない。 */

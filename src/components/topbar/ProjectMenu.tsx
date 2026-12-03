@@ -1,7 +1,7 @@
 /** プロジェクト名のメニュー：別のフォルダを開く / 最近開いたプロジェクト / Finder で表示 / 閉じる。 */
 import type { RecentProject } from "../../lib/types";
 import { closeProject, openProject, pickAndOpenProject, revealInFinder } from "../../state/projectActions";
-import { startCreateExperiment, startWriteIssue } from "../../state/createFlowStore";
+import { startCreateStart, startWriteIssue } from "../../state/createFlowStore";
 import { useProjectStore } from "../../state/projectStore";
 import { Popover } from "../ui/Popover";
 
@@ -66,7 +66,7 @@ export function ProjectMenu({ name, root }: ProjectMenuProps) {
             className="menu__item"
             onClick={() => {
               close();
-              void startCreateExperiment(null);
+              void startCreateStart();
             }}
           >
             新しい出発点を作る

@@ -2,6 +2,7 @@
  * カードの右端（子が並ぶ側）の「＋」（docs/architecture.md 6.4・6.6）。
  * - experiment のカード：小さなメニューで「実験を作る」（ゲートあり）／「issue を書く」（ゲートなし）
  * - issue のカード：直接「この issue から実験を作る」（ゲートは issue の親の実験）
+ * - 出発点のカード：直接「実験を作る」（ゲートなし。出発点の下に issue は作らない）
  *
  * 閉じたカードは <button> なので入れ子にせず、カードの兄弟として置く。キャンバスのパンやカードを開くクリックと
  * 取り合わないよう nodrag / nopan / nowheel を付ける。朱は使わない（ゲートがある親でも、＋自体はブレーキの色にしない）。
@@ -79,8 +80,9 @@ export function AddChildButton({ nodeId, nodeType }: AddChildButtonProps) {
   const preparing = useCreateFlowStore((s) => s.preparing);
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const isIssue = nodeType === "issue";
-  const label = isIssue ? `${nodeId} から実験を作る` : `${nodeId} に追加`;
+  // issue と出発点の＋はメニューを出さず、そのまま実験を作る
+  const direct = nodeType === "issue" || nodeType === "start";
+  const label = direct ? `${nodeId} から実験を作る` : `${nodeId} に追加`;
 
   const close = useCallback((restoreFocus: boolean) => {
     setOpen(false);
@@ -95,15 +97,15 @@ export function AddChildButton({ nodeId, nodeType }: AddChildButtonProps) {
         className="add-child nodrag nopan"
         aria-label={label}
         title={label}
-        aria-haspopup={isIssue ? undefined : "menu"}
-        aria-expanded={isIssue ? undefined : open}
+        aria-haspopup={direct ? undefined : "menu"}
+        aria-expanded={direct ? undefined : open}
         data-add-child={nodeId}
         disabled={preparing}
         onClick={(event) => {
           event.stopPropagation();
           // 開く前に、いまの＋をフォーカスしておく（作成の流れを閉じたらここへ戻る）
           buttonRef.current?.focus({ preventScroll: true });
-          if (isIssue) void startCreateExperiment(nodeId);
+          if (direct) void startCreateExperiment(nodeId);
           else setOpen((v) => !v);
         }}
       >

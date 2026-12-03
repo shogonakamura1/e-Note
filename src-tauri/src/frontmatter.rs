@@ -294,6 +294,7 @@ pub fn plain_value(s: &str) -> FmValue {
 
 /// 新規ノードの frontmatter（規約のキー順、行末コメントなし）。`---` 行を含む。
 /// experiment は `closes` まで、issue は `close_reason` まで（`docs/folder-convention.md` の例の順）。
+/// start は `created_at` まで（判断理由・予測ロック・skip を持たない）。
 pub fn render_new(meta: &NodeMeta, eol: &str) -> String {
     let mut entries: Vec<(&str, FmValue)> = vec![
         ("id", id_value(Some(&meta.id))),
@@ -302,11 +303,12 @@ pub fn render_new(meta: &NodeMeta, eol: &str) -> String {
         ("status", plain_value(meta.status.as_str())),
         ("type", plain_value(meta.node_type.as_str())),
         ("created_at", string_value(meta.created_at.as_deref())),
-        ("rationale", string_value(meta.rationale.as_deref())),
     ];
+    let rationale = || ("rationale", string_value(meta.rationale.as_deref()));
     entries.extend(match meta.node_type {
-        NodeType::Experiment => experiment_entries(meta),
-        NodeType::Issue => issue_entries(meta),
+        NodeType::Experiment => [vec![rationale()], experiment_entries(meta)].concat(),
+        NodeType::Issue => [vec![rationale()], issue_entries(meta)].concat(),
+        NodeType::Start => Vec::new(),
     });
     let mut out = format!("---{eol}");
     entries
@@ -466,16 +468,25 @@ fn read_bool(map: &Mapping, key: &str, warnings: &mut Vec<String>) -> bool {
 }
 
 /// experiment は 6 つのステータス（未知は draft + 警告）。issue は `closed` 以外を `open` として読む
-/// （旧 `type: question` の `draft` などで警告を出さない）。
+/// （旧 `type: question` の `draft` などで警告を出さない）。start は常に `start`（無ければ黙って、
+/// 違う値なら警告して `start`）。
 fn read_status(map: &Mapping, node_type: NodeType, warnings: &mut Vec<String>) -> NodeStatus {
     let raw = read_string(map, "status", warnings);
     let parsed = raw.as_deref().map(|s| NodeStatus::parse(s.trim()));
     match node_type {
         NodeType::Issue if parsed == Some(Some(NodeStatus::Closed)) => NodeStatus::Closed,
         NodeType::Issue => NodeStatus::Open,
+        NodeType::Start => {
+            if let Some(s) = raw.filter(|s| s.trim() != NodeStatus::Start.as_str()) {
+                warnings.push(format!(
+                    "status「{s}」は出発点には使えません。start として扱います"
+                ));
+            }
+            NodeStatus::Start
+        }
         NodeType::Experiment => match (raw, parsed.flatten()) {
             (None, _) => NodeStatus::Draft,
-            (Some(_), Some(st)) if !matches!(st, NodeStatus::Open | NodeStatus::Closed) => st,
+            (Some(_), Some(st)) if st.is_experiment_status() => st,
             (Some(s), _) => {
                 warnings.push(format!(
                     "status「{s}」は実験には使えません。draft として扱います"
@@ -646,6 +657,55 @@ mod tests {
         assert_eq!(m.status, NodeStatus::Draft);
         assert!(m.closes);
         assert_eq!(w.len(), 1);
+    }
+
+    #[test]
+    fn start_status_is_always_start_and_experiments_reject_it() {
+        let read = |yaml: &str| parse_meta(&format!("id: \"0001\"\n{yaml}"), "0001", "s").unwrap();
+        let (m, w) = read("title: t\ntype: start\n");
+        assert_eq!(
+            (m.node_type, m.status),
+            (NodeType::Start, NodeStatus::Start)
+        );
+        assert!(w.is_empty(), "{w:?}");
+        let (m, w) = read("title: t\ntype: start\nstatus: start\n");
+        assert_eq!(m.status, NodeStatus::Start);
+        assert!(w.is_empty(), "{w:?}");
+        let (m, w) = read("title: t\ntype: start\nstatus: reviewed\n");
+        assert_eq!(m.status, NodeStatus::Start);
+        assert_eq!(w.len(), 1, "{w:?}");
+        let (m, w) = read("title: t\nstatus: start\n");
+        assert_eq!(
+            (m.node_type, m.status),
+            (NodeType::Experiment, NodeStatus::Draft)
+        );
+        assert_eq!(w.len(), 1, "{w:?}");
+    }
+
+    #[test]
+    fn new_start_frontmatter_has_only_six_keys() {
+        let meta = NodeMeta {
+            id: "0005".into(),
+            title: "新しいデータで".into(),
+            parent: None,
+            status: NodeStatus::Start,
+            node_type: NodeType::Start,
+            created_at: Some("2026-12-03T12:00:00+09:00".into()),
+            rationale: Some("書かない".into()),
+            diff_override_reason: None,
+            prediction_locked_at: None,
+            prediction_hash: None,
+            prediction_late: false,
+            skip: None,
+            closes: true,
+            closed_at: None,
+            closed_by: None,
+            close_reason: None,
+        };
+        assert_eq!(
+            render_new(&meta, "\n"),
+            "---\nid: \"0005\"\ntitle: 新しいデータで\nparent: null\nstatus: start\ntype: start\ncreated_at: 2026-12-03T12:00:00+09:00\n---\n"
+        );
     }
 
     #[test]

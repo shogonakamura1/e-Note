@@ -550,6 +550,25 @@
   border-top: 3px solid var(--kind-issue);
 }
 
+/* 出発点：青緑の罫。状態の印は小さな四角（始まりの標） */
+.closed-card.is-start {
+  border-top: 3px solid var(--kind-start);
+}
+
+.closed-card.is-start .closed-card__title {
+  border-bottom-color: color-mix(in srgb, var(--kind-start) 45%, transparent);
+}
+
+.open-card--start {
+  border-top: 3px solid var(--kind-start);
+}
+
+.status-mark--start {
+  border-color: var(--kind-start);
+  border-radius: 2px;
+  background: var(--kind-start);
+}
+
 .closed-card.is-closed-issue > * {
   opacity: 0.55;
 }

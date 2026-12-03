@@ -37,7 +37,7 @@ pub fn is_reviewed(sections: &NodeSections) -> bool {
     !is_blank(&sections.gap) && !is_blank(&sections.discussion)
 }
 
-/// 3.3 の規則 1〜5 を順に当てた新しいメタ。issue には当てない（そのまま返す）。
+/// 3.3 の規則 1〜5 を順に当てた新しいメタ。experiment だけに当てる（issue・start はそのまま返す）。
 pub fn apply_rules(
     meta: &NodeMeta,
     sections: &NodeSections,
@@ -45,7 +45,7 @@ pub fn apply_rules(
     now: &str,
 ) -> NodeMeta {
     let mut m = meta.clone();
-    if m.is_issue() {
+    if !m.is_experiment() {
         return m;
     }
     let current_hash = prediction_hash(&sections.prediction);
@@ -140,7 +140,7 @@ pub fn derive_states(node: ExperimentNode) -> ExperimentNode {
 }
 
 pub fn prediction_state(meta: &NodeMeta, sections: &NodeSections) -> PredictionState {
-    if meta.is_issue() || meta.prediction_locked_at.is_none() {
+    if !meta.is_experiment() || meta.prediction_locked_at.is_none() {
         return PredictionState::Open;
     }
     let hash = meta.prediction_hash.as_deref();
@@ -158,8 +158,9 @@ pub fn prediction_state(meta: &NodeMeta, sections: &NodeSections) -> PredictionS
     }
 }
 
+/// issue と start は常に clear（ゲートを持たない）。
 pub fn gate_state(meta: &NodeMeta, sections: &NodeSections) -> GateState {
-    if meta.is_issue() || is_reviewed(sections) {
+    if !meta.is_experiment() || is_reviewed(sections) {
         return GateState::Clear;
     }
     match meta.active_skip().map(|s| s.trigger_type) {
@@ -451,6 +452,19 @@ mod tests {
         assert_eq!(apply_rules(&issue, &s, true, NOW), issue);
         assert_eq!(prediction_state(&issue, &s), PredictionState::Open);
         assert_eq!(gate_state(&issue, &sections("", "", "")), GateState::Clear);
+    }
+
+    #[test]
+    fn rules_do_not_touch_starts() {
+        let start = NodeMeta {
+            node_type: NodeType::Start,
+            status: NodeStatus::Start,
+            ..meta()
+        };
+        let s = sections("", "", "");
+        assert_eq!(apply_rules(&start, &s, true, NOW), start);
+        assert_eq!(prediction_state(&start, &s), PredictionState::Open);
+        assert_eq!(gate_state(&start, &s), GateState::Clear);
     }
 
     #[test]

@@ -4,7 +4,7 @@
  */
 import { ViewportPortal } from "@xyflow/react";
 import type { TreePosition } from "../../lib/tree";
-import { startCreateExperiment, useCreateFlowStore } from "../../state/createFlowStore";
+import { startCreateStart, useCreateFlowStore } from "../../state/createFlowStore";
 import { NEW_ROOT_SLOT } from "./canvasModel";
 
 export interface NewRootSlotProps {
@@ -21,7 +21,7 @@ export function NewRootSlot({ position }: NewRootSlotProps) {
         style={{ transform: `translate(${position.x}px, ${position.y}px)`, width: NEW_ROOT_SLOT.width, height: NEW_ROOT_SLOT.height }}
         disabled={preparing}
         title="親を持たない実験を作る"
-        onClick={() => void startCreateExperiment(null)}
+        onClick={() => void startCreateStart()}
       >
         <span className="new-root-slot__plus" aria-hidden="true">
           ＋

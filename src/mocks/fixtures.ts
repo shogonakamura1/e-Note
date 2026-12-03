@@ -99,17 +99,25 @@ function parseSkip(value: JsonValue | undefined): SkipInfo | null {
   };
 }
 
+function readNodeType(raw: string | null): NodeType {
+  if (raw === "issue" || raw === "question") return "issue";
+  return raw === "start" ? "start" : "experiment";
+}
+
+function readStatus(type: NodeType, raw: string | null): NodeStatus {
+  if (type === "issue") return raw === "closed" ? "closed" : "open";
+  if (type === "start") return "start";
+  return (raw ?? "draft") as NodeStatus;
+}
+
 export function parseNodeMd(raw: string): { meta: NodeMeta; sections: NodeSections } {
   const m = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(raw.replace(/\r\n?/g, "\n"));
   if (!m) throw new Error("frontmatter がありません");
   const fm = parseMiniYaml(m[1]);
   if (!fm || typeof fm !== "object" || Array.isArray(fm)) throw new Error("frontmatter が読めません");
-  // 旧名 question は issue として読む。issue の status は closed 以外を open として読む
-  const rawType = str(fm.type) ?? "experiment";
-  const type: NodeType = rawType === "issue" || rawType === "question" ? "issue" : "experiment";
-  const rawStatus = str(fm.status);
-  const status: NodeStatus =
-    type === "issue" ? (rawStatus === "closed" ? "closed" : "open") : ((rawStatus ?? "draft") as NodeStatus);
+  // 旧名 question は issue として読む。issue の status は closed 以外を open として読む。出発点の status は常に start
+  const type = readNodeType(str(fm.type));
+  const status = readStatus(type, str(fm.status));
   const closeReason = str(fm.close_reason);
   const meta: NodeMeta = {
     id: asId(fm.id) ?? "0000",

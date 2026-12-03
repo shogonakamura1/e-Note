@@ -15,7 +15,11 @@ export interface RationaleRowProps {
 const FIELD_ID = "field-rationale";
 
 export function RationaleRow({ node, parent, isOrphan, onSave }: RationaleRowProps) {
-  const label = parent ? `親 ${parent.id} からの判断` : "なぜここから始めるか";
+  const label = !parent
+    ? "なぜここから始めるか"
+    : parent.meta.type === "start"
+      ? `出発点 ${parent.id} からの判断`
+      : `親 ${parent.id} からの判断`;
   const note = parent ? (
     <button type="button" className="link-button" onClick={() => void openCard(parent.id)}>
       {parent.id} {parent.meta.title}

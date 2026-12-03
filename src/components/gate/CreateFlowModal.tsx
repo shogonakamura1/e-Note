@@ -2,6 +2,7 @@
  * ノードを作る流れのモーダル（docs/architecture.md 6.6）。
  * - 実験：ゲートを持つノードの gate を見て、ゲート → スキップ入力 → 作成フォーム。作ったら新しいカードを開いて問いへ
  * - issue：ゲートなしで issue の作成フォーム。作ったあとも、いま開いているカードはそのまま
+ * - 出発点：新しい木の最初のノード。ゲートなしで作成フォーム。作ったら出発点のカードを開く
  * スキップは作成時に parentSkip として送り、途中でやめたら記録しない。
  */
 import { useEffect, useState } from "react";
@@ -17,6 +18,7 @@ import { sectionFieldId } from "../ui/format";
 import { Modal } from "../ui/Modal";
 import { CreateForm, type CreateFormValues } from "./CreateForm";
 import { IssueForm, type IssueFormValues } from "./IssueForm";
+import { StartForm, type StartFormValues } from "./StartForm";
 import { GateStep } from "./GateStep";
 import { SkipStep } from "./SkipStep";
 
@@ -50,8 +52,6 @@ interface FlowModalProps {
   carrier: ExperimentNode | null;
   debtCount: number;
   rootLabel: string;
-  /** 新しい出発点で config.yaml をコピーできる実験（新しい順）。 */
-  configSources: readonly ExperimentNode[];
 }
 
 interface IssueFlowProps {
@@ -94,7 +94,7 @@ function IssueFlow({ root, parent }: IssueFlowProps) {
 }
 
 /** 実験を作る。ゲートを持つノード（carrier）の gate が required ならゲート → スキップ → フォーム。 */
-function ExperimentFlow({ root, flow, parent, carrier, debtCount, rootLabel, configSources }: FlowModalProps) {
+function ExperimentFlow({ root, flow, parent, carrier, debtCount, rootLabel }: FlowModalProps) {
   const [submitting, setSubmitting] = useState(false);
   const submit = async (values: CreateFormValues) => {
     setSubmitting(true);
@@ -108,7 +108,7 @@ function ExperimentFlow({ root, flow, parent, carrier, debtCount, rootLabel, con
         body: "",
         parentSkip: flow.parentSkip,
         closes: values.closes,
-        configFrom: values.configFrom,
+        configFrom: null,
       });
       useProjectStore.getState().applySnapshot(result.snapshot, result.nodeId);
       closeCreateFlow({ restore: false });
@@ -143,7 +143,13 @@ function ExperimentFlow({ root, flow, parent, carrier, debtCount, rootLabel, con
       </Modal>
     );
   }
-  const eyebrow = !parent ? undefined : parent.meta.type === "issue" ? `issue #${parent.id} から` : `親 ${parent.id} ${parent.meta.title}`;
+  const eyebrow = !parent
+    ? undefined
+    : parent.meta.type === "issue"
+      ? `issue #${parent.id} から`
+      : parent.meta.type === "start"
+        ? `出発点 ${parent.id} ${parent.meta.title}`
+        : `親 ${parent.id} ${parent.meta.title}`;
   return (
     <Modal key="form" title={parent ? "実験を作る" : rootLabel} eyebrow={eyebrow} onClose={() => closeCreateFlow()} restoreFocus={false}>
       <CreateForm
@@ -152,10 +158,47 @@ function ExperimentFlow({ root, flow, parent, carrier, debtCount, rootLabel, con
         parentSkip={flow.parentSkip}
         submitting={submitting}
         rootLabel={rootLabel}
-        configSources={configSources}
         onCancel={() => closeCreateFlow()}
         onSubmit={(v) => void submit(v)}
       />
+    </Modal>
+  );
+}
+
+interface StartFlowProps {
+  root: string;
+  configSources: readonly ExperimentNode[];
+}
+
+/** 出発点を作る。作ったら出発点のカードを開く。 */
+function StartFlow({ root, configSources }: StartFlowProps) {
+  const [submitting, setSubmitting] = useState(false);
+  const submit = async (values: StartFormValues) => {
+    setSubmitting(true);
+    try {
+      const result = await api.createNode(root, {
+        parentId: null,
+        nodeType: "start",
+        title: values.title,
+        slug: values.slug,
+        rationale: "",
+        body: values.body,
+        parentSkip: null,
+        closes: false,
+        configFrom: values.configFrom,
+      });
+      useProjectStore.getState().applySnapshot(result.snapshot, result.nodeId);
+      closeCreateFlow({ restore: false });
+      notify(`${result.nodeId} を作りました`);
+    } catch (error) {
+      reportError(error);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+  return (
+    <Modal key="start" title="出発点を作る" onClose={() => closeCreateFlow()} restoreFocus={false}>
+      <StartForm configSources={configSources} submitting={submitting} onCancel={() => closeCreateFlow()} onSubmit={(v) => void submit(v)} />
     </Modal>
   );
 }
@@ -178,13 +221,17 @@ export function CreateFlowModal() {
   }, [lost]);
 
   if (!flow || !derived || root === null || lost) return null;
-  // ノードがあるプロジェクトで親なしに作るのは「新しい出発点」。0 件なら「最初のノード」
-  const rootLabel = derived.tree.order.length === 0 ? "最初のノードを作る" : "新しい出発点を作る";
-  const configSources = derived.tree.order
-    .map((id) => derived.byId.get(id))
-    .filter((n): n is ExperimentNode => n !== undefined && n.meta.type === "experiment")
-    .sort((a, b) => b.id.localeCompare(a.id));
+  // 親なしの実験は画面からは作らない（新しい木は出発点から）。API の後方互換のためだけに名前を残す
+  const rootLabel = "実験を作る";
   if (flow.kind === "issue") return <IssueFlow root={root} parent={parent} />;
+  if (flow.kind === "start") {
+    // config.yaml をコピーできるのは、条件を持つノード（実験と出発点）。新しい順
+    const configSources = derived.tree.order
+      .map((id) => derived.byId.get(id))
+      .filter((n): n is ExperimentNode => n !== undefined && n.meta.type !== "issue")
+      .sort((a, b) => b.id.localeCompare(a.id));
+    return <StartFlow root={root} configSources={configSources} />;
+  }
   return (
     <ExperimentFlow
       root={root}
@@ -193,7 +240,6 @@ export function CreateFlowModal() {
       carrier={carrier}
       debtCount={derived.debtNodes.length}
       rootLabel={rootLabel}
-      configSources={configSources}
     />
   );
 }

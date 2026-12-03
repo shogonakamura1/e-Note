@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { listTodos } from "./todo";
-import { makeNode, makeRun, makeSkip } from "./testFixtures";
+import { makeNode, makeRun, makeSkip, makeStartNode } from "./testFixtures";
 
 const ids = (nodes: readonly { id: string }[]) => nodes.map((n) => n.id);
 
@@ -40,6 +40,15 @@ describe("listTodos", () => {
 
   it("does not ask for a prediction on experiments that were closed without results", () => {
     const todos = listTodos([makeNode({ id: "0010", meta: { status: "skipped", skip: makeSkip({ resolvedAt: "2026-11-20T10:00:00+09:00" }) } })]);
+    expect(todos.total).toBe(0);
+  });
+
+  it("出発点は入れない（予測・結果・考察を持たない）", () => {
+    const todos = listTodos([
+      makeStartNode({ id: "0001" }),
+      makeStartNode({ id: "0002", runs: [makeRun("seed0", { acc: 1 })] }),
+      makeStartNode({ id: "0003", meta: { status: "running" } }),
+    ]);
     expect(todos.total).toBe(0);
   });
 

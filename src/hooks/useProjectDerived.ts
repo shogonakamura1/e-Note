@@ -6,16 +6,19 @@ import { diffConfigs, type ConfigDiffResult } from "../lib/configDiff";
 import { listDebtNodes } from "../lib/debt";
 import { summarizeRuns } from "../lib/stats";
 import { listTodos, type TodoList } from "../lib/todo";
-import { buildTree, nearestExperimentAncestor, type TreeModel } from "../lib/tree";
+import { buildTree, nearestConfigAncestor, type TreeModel } from "../lib/tree";
 import type { ExperimentNode, ProjectSnapshot } from "../lib/types";
 import { useProjectStore } from "../state/projectStore";
 
 export interface ProjectDerived {
   tree: TreeModel;
   byId: ReadonlyMap<string, ExperimentNode>;
-  /** 条件の diff の比較相手（いちばん近い祖先の実験）の id。issue・祖先に実験が無いときは null。 */
+  /**
+   * 条件の diff の比較相手（issue を飛ばして、いちばん近い祖先の実験か出発点）の id。
+   * issue・出発点・祖先に実験も出発点も無いとき（従来のルート実験）は null。
+   */
   diffBase: ReadonlyMap<string, string | null>;
-  /** 比較相手との config diff。issue・比較相手が無いときは null。 */
+  /** 比較相手との config diff。issue・出発点・比較相手が無いときは null（画面は必須キーを見せる）。 */
   diffs: ReadonlyMap<string, ConfigDiffResult | null>;
   debtNodes: readonly ExperimentNode[];
   /** 手が止まっている実験（考察待ち・予測待ち・実行中）。 */
@@ -28,9 +31,12 @@ export interface ProjectDerived {
 
 const cache = new WeakMap<ProjectSnapshot, ProjectDerived>();
 
-/** 比べる相手：いちばん近い祖先の実験（issue を飛ばす）。issue 自身・祖先に実験が無いときは null。 */
+/**
+ * 比べる相手：いちばん近い祖先の実験か出発点（issue を飛ばす）。出発点の下の実験は出発点の config.yaml と比べる。
+ * issue・出発点自身（ルートの実験と同じく比べる相手が無い）は null。ゲートを持つノードとは別（そちらは実験だけ）。
+ */
 function baseFor(node: ExperimentNode, tree: TreeModel): string | null {
-  return node.meta.type === "experiment" ? nearestExperimentAncestor(tree, node.id) : null;
+  return node.meta.type === "experiment" ? nearestConfigAncestor(tree, node.id) : null;
 }
 
 function diffFor(

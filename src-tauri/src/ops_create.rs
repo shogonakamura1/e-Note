@@ -23,10 +23,10 @@ const MAX_NODE_NUMBER: u32 = 9999;
 struct NewNode {
     title: String,
     slug: String,
-    /// issue では任意。
+    /// issue では任意。start では書かない（None）。
     rationale: Option<String>,
     node_type: NodeType,
-    /// issue の本文（`## 問い`）。experiment では空。
+    /// issue・start の本文（`## 問い`）。experiment では空。
     body: String,
 }
 
@@ -37,10 +37,11 @@ pub fn create_node(root: &Path, input: &CreateNodeInput, now: &str) -> AppResult
         Some(pid) => Some(check_parent(&snapshot, pid, new.node_type)?),
         None => None,
     };
-    // ゲートを持つノード：作る実験の親が experiment ならその親、issue ならその祖先の実験。issue にはゲートなし。
+    // ゲートを持つノード：作る実験の親が experiment ならその親、issue ならその祖先の実験（出発点で止まる）。
+    // issue・start にはゲートなし。
     let carrier = match new.node_type {
         NodeType::Experiment => parent.and_then(|p| nearest_experiment(&snapshot, p)),
-        NodeType::Issue => None,
+        NodeType::Issue | NodeType::Start => None,
     };
     let skip = match carrier {
         Some(c) if c.gate == GateState::Required => {
@@ -48,10 +49,11 @@ pub fn create_node(root: &Path, input: &CreateNodeInput, now: &str) -> AppResult
         }
         _ => None,
     };
-    // config.yaml のコピー元：親がいればゲートを持つノード、新しい出発点なら選んだ実験（無ければ雛形）
+    // config.yaml のコピー元：親がいればいちばん近い条件の持ち主（experiment か start）、
+    // 親がなければ選んだノード（無ければ雛形）
     let config_source = match input.config_from.as_deref() {
         Some(source_id) => Some(config_source_for_root(&snapshot, source_id, &new, parent)?),
-        None => carrier,
+        None => parent.and_then(|p| nearest_config_holder(&snapshot, p)),
     };
     if parent.is_none() {
         ensure_project_files(root)?;
@@ -60,7 +62,7 @@ pub fn create_node(root: &Path, input: &CreateNodeInput, now: &str) -> AppResult
     fs::create_dir_all(&nodes_dir).map_err(|e| AppError::io("作成", &nodes_dir, e))?;
     let id = next_id(&nodes_dir)?;
     let config = match new.node_type {
-        NodeType::Experiment => Some(inherited_config(root, config_source)?),
+        NodeType::Experiment | NodeType::Start => Some(inherited_config(root, config_source)?),
         NodeType::Issue => None,
     };
     let closes = input.closes && parent.is_some_and(|p| p.meta.is_issue());
@@ -87,16 +89,29 @@ fn validate_input(input: &CreateNodeInput) -> AppResult<NewNode> {
     }
     let node_type = NodeType::parse(&input.node_type)
         .ok_or_else(|| AppError::invalid(format!("種別「{}」はありません。", input.node_type)))?;
-    let rationale = Some(input.rationale.trim().to_string()).filter(|r| !r.is_empty());
+    if node_type == NodeType::Start && input.parent_id.is_some() {
+        return Err(AppError::invalid("出発点は親を持てません。"));
+    }
+    let rationale = match node_type {
+        NodeType::Start => None,
+        NodeType::Experiment | NodeType::Issue => {
+            Some(input.rationale.trim().to_string()).filter(|r| !r.is_empty())
+        }
+    };
     if node_type == NodeType::Experiment && rationale.is_none() {
         return Err(AppError::invalid(
             "「次の判断」（なぜこのノードを作るか）を書いてください。",
         ));
     }
     let body = match node_type {
-        NodeType::Issue => sections::prepare_content(&input.body),
+        NodeType::Issue | NodeType::Start => sections::prepare_content(&input.body),
         NodeType::Experiment => String::new(),
     };
+    if node_type == NodeType::Start && body.trim().is_empty() {
+        return Err(AppError::invalid(
+            "「なぜここから始めるか」を書いてください。",
+        ));
+    }
     if let Some(h) = sections::forbidden_heading(&body) {
         return Err(AppError::invalid(format!(
             "本文に見出しと同じ行「{}」は書けません。別の書き方にしてください。",
@@ -112,23 +127,28 @@ fn validate_input(input: &CreateNodeInput) -> AppResult<NewNode> {
     })
 }
 
-/// 親子の組み合わせ：experiment の親は experiment / issue、issue の親は experiment だけ。
+/// 親子の組み合わせ：experiment の親は experiment / issue / start、issue の親は experiment だけ。
+/// start は親を持たない（`validate_input` で拒む）。
 fn check_parent<'a>(
     snapshot: &'a ProjectSnapshot,
     pid: &str,
     child_type: NodeType,
 ) -> AppResult<&'a ExperimentNode> {
     let parent = find_node(snapshot, pid)?;
-    if parent.meta.is_issue() && child_type == NodeType::Issue {
-        return Err(AppError::invalid(
-            "issue の下に issue は作れません。実験の下か、どこにも属さない issue として作ってください。",
-        ));
+    if child_type != NodeType::Issue {
+        return Ok(parent);
     }
-    Ok(parent)
+    match parent.meta.node_type {
+        NodeType::Issue => Err(AppError::invalid(
+            "issue の下に issue は作れません。実験の下か、どこにも属さない issue として作ってください。",
+        )),
+        NodeType::Start => Err(AppError::invalid("出発点の下には実験だけを作れます。")),
+        NodeType::Experiment => Ok(parent),
+    }
 }
 
-/// 新しい出発点（親のない実験）の config.yaml のコピー元。親がある・issue を作る・コピー元が issue なら拒む。
-/// コピー元は親ではないので、そのゲートも見ない。
+/// 親のないノード（start と、従来のルートの実験）の config.yaml のコピー元（experiment か start）。
+/// 親がある・issue を作る・コピー元が issue なら拒む。コピー元は親ではないので、そのゲートも見ない。
 fn config_source_for_root<'a>(
     snapshot: &'a ProjectSnapshot,
     source_id: &str,
@@ -152,19 +172,29 @@ fn config_source_for_root<'a>(
     Ok(source)
 }
 
-/// `node` 自身か、いちばん近い祖先の実験（issue を飛ばす）。循環していても止まる。
-pub(crate) fn nearest_experiment<'a>(
+/// `node` 自身か、いちばん近い祖先で config.yaml を持つノード（experiment か start。issue を飛ばす）。
+/// 循環していても止まる。
+pub(crate) fn nearest_config_holder<'a>(
     snapshot: &'a ProjectSnapshot,
     node: &'a ExperimentNode,
 ) -> Option<&'a ExperimentNode> {
     let mut current = node;
     for _ in 0..=snapshot.nodes.len() {
-        if !current.meta.is_issue() {
+        if current.meta.has_config() {
             return Some(current);
         }
         current = snapshot.node(current.meta.parent.as_deref()?)?;
     }
     None
+}
+
+/// `node` 自身か、いちばん近い祖先の実験（issue を飛ばす）。出発点で止まる（出発点の下の最初の実験に
+/// ゲートは無い）。
+pub(crate) fn nearest_experiment<'a>(
+    snapshot: &'a ProjectSnapshot,
+    node: &'a ExperimentNode,
+) -> Option<&'a ExperimentNode> {
+    nearest_config_holder(snapshot, node).filter(|n| n.meta.is_experiment())
 }
 
 /// skip を書けなかったときに作ったばかりの子を消す。
@@ -222,7 +252,7 @@ fn record_skip(root: &Path, carrier: &ExperimentNode, skip: &SkipInfo) -> AppRes
     rewrite_node_md(root, carrier, |text| set_keys_or_err(text, &updates))
 }
 
-/// ルートを作るとき：config.template.yaml が無ければ既定の内容で作る。
+/// ルート（start か親のない実験・issue）を作るとき：config.template.yaml が無ければ既定の内容で作る。
 fn ensure_project_files(root: &Path) -> AppResult<()> {
     let path = root.join(TEMPLATE_YAML);
     if path.exists() {
@@ -265,6 +295,7 @@ fn render_node_md(
         status: match new.node_type {
             NodeType::Experiment => NodeStatus::Draft,
             NodeType::Issue => NodeStatus::Open,
+            NodeType::Start => NodeStatus::Start,
         },
         node_type: new.node_type,
         created_at: Some(now.to_string()),

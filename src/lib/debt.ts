@@ -37,9 +37,9 @@ function compareDebt(a: ExperimentNode, b: ExperimentNode): number {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
-/** スキップ中ノード。古いスキップ順。 */
+/** スキップ中ノード。古いスキップ順。出発点は考察の欄を持たないので、skip が書かれていても入れない。 */
 export function listDebtNodes(nodes: readonly ExperimentNode[]): ExperimentNode[] {
-  return nodes.filter(hasActiveSkip).sort(compareDebt);
+  return nodes.filter((node) => node.meta.type !== "start" && hasActiveSkip(node)).sort(compareDebt);
 }
 
 /**

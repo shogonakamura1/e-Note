@@ -1,6 +1,6 @@
 /** プロジェクトを開いているときの画面：上部バーと、全面のキャンバス。docs/architecture.md 6.1。 */
 import { useClaudeStore } from "../state/claudeStore";
-import { startCreateExperiment, useCreateFlowStore } from "../state/createFlowStore";
+import { startCreateStart, useCreateFlowStore } from "../state/createFlowStore";
 import { useProjectStore } from "../state/projectStore";
 import { Canvas } from "./canvas/Canvas";
 import { ClaudePanel } from "./claude/ClaudePanel";
@@ -13,8 +13,8 @@ function EmptyProject() {
     <div className="empty-canvas">
       <div className="empty-page">
         <p className="empty-page__title">このプロジェクトにはまだノードがありません</p>
-        <button type="button" className="btn btn--primary" disabled={preparing} onClick={() => void startCreateExperiment(null)}>
-          最初のノードを作る
+        <button type="button" className="btn btn--primary" disabled={preparing} onClick={() => void startCreateStart()}>
+          出発点を作る
         </button>
       </div>
     </div>

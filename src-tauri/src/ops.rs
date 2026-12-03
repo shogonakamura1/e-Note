@@ -22,6 +22,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub use crate::ops_create::create_node;
+pub use crate::ops_delete::{delete_node, delete_node_with};
 
 const MAX_FIGURE_BYTES: u64 = 20 * 1024 * 1024;
 const MAX_TITLE_CHARS: usize = 120;
@@ -72,12 +73,23 @@ pub(crate) fn rewrite_node_md(
     node: &ExperimentNode,
     edit: impl Fn(&str) -> AppResult<String>,
 ) -> AppResult<()> {
-    let path = node_dir_path(root, node).join(NODE_MD);
+    rewrite_file(root, &node_dir_path(root, node).join(NODE_MD), edit).map(|_| ())
+}
+
+/// `rewrite_node_md` の本体。書いたら (書く前, 書いた後) のテキストを返す（変わらなければ None）。
+pub(crate) fn rewrite_file(
+    root: &Path,
+    path: &Path,
+    edit: impl Fn(&str) -> AppResult<String>,
+) -> AppResult<Option<(String, String)>> {
     for _ in 0..WRITE_ATTEMPTS {
-        let text = fs::read_to_string(&path).map_err(|e| AppError::io("読み込み", &path, e))?;
+        let text = fs::read_to_string(path).map_err(|e| AppError::io("読み込み", path, e))?;
         let new_text = edit(&text)?;
-        if new_text == text || write_if_unchanged(root, &path, &text, &new_text)? {
-            return Ok(());
+        if new_text == text {
+            return Ok(None);
+        }
+        if write_if_unchanged(root, path, &text, &new_text)? {
+            return Ok(Some((text, new_text)));
         }
     }
     Err(AppError::new(
@@ -147,6 +159,11 @@ pub fn save_section(
             key.label()
         )));
     }
+    if node.meta.is_start() && key != SectionKey::Question {
+        return Err(AppError::invalid(
+            "出発点に書けるのは「なぜここから始めるか」（問い）だけです。",
+        ));
+    }
     if key == SectionKey::Prediction
         && matches!(
             node.prediction_state,
@@ -193,10 +210,14 @@ pub fn update_node_meta(
 ) -> AppResult<ProjectSnapshot> {
     let snapshot = load_project(root, now)?;
     let node = find_node(&snapshot, node_id)?;
+    if node.meta.is_start() {
+        reject_non_title_fields(patch)?;
+    }
     let mut updates = common_updates(patch)?;
     updates.extend(match node.meta.node_type {
         NodeType::Experiment => experiment_updates(&snapshot, node, patch)?,
         NodeType::Issue => issue_updates(node, patch, now)?,
+        NodeType::Start => Vec::new(),
     });
     if !updates.is_empty() {
         rewrite_node_md(root, node, |text| set_keys_or_err(text, &updates))?;
@@ -204,7 +225,30 @@ pub fn update_node_meta(
     load_project(root, now)
 }
 
-/// 種別によらない項目：title / rationale。
+/// 出発点で変えられるのはタイトルだけ。
+fn reject_non_title_fields(patch: &NodeMetaPatch) -> AppResult<()> {
+    let NodeMetaPatch {
+        title: _,
+        rationale,
+        diff_override_reason,
+        status,
+        closes,
+        issue_state,
+    } = patch;
+    if rationale.is_some()
+        || diff_override_reason.is_some()
+        || status.is_some()
+        || closes.is_some()
+        || issue_state.is_some()
+    {
+        return Err(AppError::invalid(
+            "出発点で変えられるのはタイトルだけです。",
+        ));
+    }
+    Ok(())
+}
+
+/// experiment・issue に共通の項目：title / rationale（start は title だけ）。
 fn common_updates(patch: &NodeMetaPatch) -> AppResult<Vec<(&'static str, FmValue)>> {
     let mut updates = Vec::new();
     if let Some(title) = &patch.title {
@@ -333,7 +377,7 @@ pub fn save_config(
 ) -> AppResult<ProjectSnapshot> {
     let snapshot = load_project(root, now)?;
     let node = find_node(&snapshot, node_id)?;
-    if node.meta.is_issue() {
+    if !node.meta.has_config() {
         return Err(AppError::invalid(
             "issue ノードには条件（config.yaml）がありません。issue から実験を作って、その実験で設定してください。",
         ));
@@ -371,6 +415,9 @@ pub fn save_summary(
         return Err(AppError::invalid(
             "issue ノードには結果のサマリはありません。issue から作った実験に書いてください。",
         ));
+    }
+    if node.meta.is_start() {
+        return Err(AppError::invalid("出発点には結果のサマリはありません。"));
     }
     atomic_write_in(
         root,

@@ -53,6 +53,11 @@ export interface IssueSummary {
   spawned: { total: number; reviewed: number };
 }
 
+export interface StartSummary {
+  /** この出発点から始めた実験の数と、そのうち考察済みの数。 */
+  experiments: { total: number; reviewed: number };
+}
+
 export interface CardSummaryContext {
   /** 表示上の親。 */
   parent: ExperimentNode | null;
@@ -64,6 +69,8 @@ export interface CardSummary {
   conditions: SummaryConditions;
   /** issue のときだけ。 */
   issue: IssueSummary | null;
+  /** 出発点のときだけ。 */
+  start: StartSummary | null;
   /** issue から生やした実験のときだけ。 */
   fromIssue: { id: string; closes: boolean } | null;
   question: string;
@@ -151,6 +158,8 @@ export function buildCardSummary(
   context: CardSummaryContext = NO_CONTEXT,
 ): CardSummary {
   const isIssue = node.meta.type === "issue";
+  const isStart = node.meta.type === "start";
+  const experiments = context.children.filter((c) => c.meta.type === "experiment");
   const conditions: SummaryConditions = isIssue
     ? { mode: "none", rows: [], more: 0, caution: false }
     : diff
@@ -161,9 +170,12 @@ export function buildCardSummary(
   return {
     conditions,
     issue: isIssue ? issueSummary(node, context.children) : null,
+    start: isStart
+      ? { experiments: { total: experiments.length, reviewed: experiments.filter((c) => c.meta.status === "reviewed").length } }
+      : null,
     fromIssue,
     question: node.sections.question.trim(),
-    result: isIssue ? null : summarizeResult(node),
-    marks: isIssue ? [] : marksOf(node),
+    result: isIssue || isStart ? null : summarizeResult(node),
+    marks: isIssue || isStart ? [] : marksOf(node),
   };
 }

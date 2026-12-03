@@ -30,7 +30,7 @@ id: "0002"
 title: temperatureを下げる
 parent: "0001"
 status: done            # draft | planned | running | done | reviewed | skipped
-type: experiment        # experiment | issue（下の「issue ノード」）
+type: experiment        # experiment | issue | start（下の「issue ノード」「出発点ノード」）
 created_at: 2026-11-12T10:00:00+09:00
 rationale: 親の結果で出力のばらつきが大きかったので、サンプリングの影響を切り分けたい
 diff_override_reason: null   # 変更キー2つ以上で続行したときの理由
@@ -89,6 +89,35 @@ close_reason: null      # completed（解決した）| not_planned（やらな�
 - 実験の `config.yaml` と親との差分は、いちばん近い祖先の**実験**（issue を飛ばす）と比べる。
 - 旧名 `type: question` は issue として読む（ファイルは書き換えない）。そのときの status は `closed` 以外を `open` として扱う。
 
+## 出発点ノード
+
+新しい木の最初に置く「なぜここから始めるか」（2026-12-03）。新しいデータが届いた、別の視点から始める、などのときに作る。
+`nodes/<4桁連番>-<スラッグ>/` に `node.md` と `config.yaml`（出発時の条件）を置く。runs/・summary.md は持たない。
+
+```markdown
+---
+id: "0005"
+title: 新しいデータで測り直す
+parent: null            # 出発点は親を持たない
+status: start           # 常に start
+type: start
+created_at: 2026-12-03T12:00:00+09:00
+---
+
+## 問い
+（なぜここから始めるか）
+
+## 予測
+
+## 予測とのズレ
+
+## 考察
+```
+
+- 出発点の下には実験だけを置ける。出発点の下の実験は、出発点の `config.yaml` をコピーし、出発点と比べた差分を出す。
+- 出発点には予測のロック・ゲート・考察負債が無い。出発点の下の最初の実験にもゲートはかからない。
+- 親を持たない実験（出発点より前に作ったルートの実験）も、そのまま読める。
+
 ## metrics.json
 
 ```json
@@ -123,7 +152,7 @@ env_keys:          # 「意図しない差分」として別色にするキー
 このフォルダは e-Note で管理している。実験を実行・結果を配置するときは以下に従うこと。
 
 - 対象ノードは `nodes/<id>-<slug>/`。新しいノードを勝手に作らない（人間が e-Note で作る）
-- `type: issue` のノード（次にやりたいこと・疑問）には結果を置かない。結果を置くのは `type: experiment` のノードだけ
+- `type: issue`（次にやりたいこと・疑問）と `type: start`（出発点）のノードには結果を置かない。結果を置くのは `type: experiment` のノードだけ
 - 実験に使った設定は、そのノードの `config.yaml` をそのまま使う。変更が必要なら実行前に人間に確認する
 - 結果は `runs/<run名>/metrics.json`（`{"metrics": {...}}` 形式、数値のみ）と `runs/<run名>/outputs/` に置く
 - 図は `figures/` に png で置く

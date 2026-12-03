@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildTree, layoutCanvas, nearestExperimentAncestor, pathFromRoot } from "./tree";
-import { makeNode } from "./testFixtures";
+import { buildTree, layoutCanvas, nearestConfigAncestor, nearestExperimentAncestor, pathFromRoot } from "./tree";
+import { makeNode, makeStartNode } from "./testFixtures";
 import type { ExperimentNode } from "./types";
 
 function n(id: string, parent: string | null): ExperimentNode {
@@ -276,5 +276,47 @@ describe("nearestExperimentAncestor", () => {
   it("循環していても止まる（ルート扱い）", () => {
     const tree = buildTree([n("0001", "0002"), n("0002", "0001")]);
     expect(nearestExperimentAncestor(tree, "0001")).toBeNull();
+  });
+});
+
+describe("出発点（start）と祖先のたどり方", () => {
+  const issue = (id: string, parent: string | null) => makeNode({ id, parent, meta: { type: "issue", status: "open" } });
+  const start = (id: string, parent: string | null = null) => makeStartNode({ id, parent });
+
+  it("nearestExperimentAncestor：出発点の下の最初の実験には、ゲートを持つ実験が無い（null）", () => {
+    const tree = buildTree([start("0001"), n("0002", "0001"), n("0003", "0002")]);
+    expect(nearestExperimentAncestor(tree, "0002")).toBeNull();
+    expect(nearestExperimentAncestor(tree, "0003")).toBe("0002");
+  });
+
+  it("nearestExperimentAncestor：出発点で止まる（ファイル上で出発点に親が書かれていても、その先の実験は返さない）", () => {
+    const tree = buildTree([n("0001", null), start("0002", "0001"), n("0003", "0002")]);
+    expect(nearestExperimentAncestor(tree, "0003")).toBeNull();
+  });
+
+  it("nearestConfigAncestor：親が実験ならその実験、出発点ならその出発点", () => {
+    const tree = buildTree([start("0001"), n("0002", "0001"), n("0003", "0002")]);
+    expect(nearestConfigAncestor(tree, "0002")).toBe("0001");
+    expect(nearestConfigAncestor(tree, "0003")).toBe("0002");
+  });
+
+  it("nearestConfigAncestor：issue を飛ばして、いちばん近い実験か出発点", () => {
+    const tree = buildTree([start("0001"), n("0002", "0001"), issue("0003", "0002"), n("0004", "0003"), n("0005", null), issue("0006", "0005"), n("0007", "0006")]);
+    expect(nearestConfigAncestor(tree, "0004")).toBe("0002");
+    expect(nearestConfigAncestor(tree, "0007")).toBe("0005");
+  });
+
+  it("nearestConfigAncestor：出発点で止まる（その先の祖先は見ない）", () => {
+    const tree = buildTree([n("0001", null), start("0002", "0001"), n("0003", "0002")]);
+    expect(nearestConfigAncestor(tree, "0003")).toBe("0002");
+  });
+
+  it("nearestConfigAncestor：出発点自身・ルート・祖先に条件を持つノードが無い・無い id・循環は null", () => {
+    const tree = buildTree([start("0001"), n("0002", null), issue("0003", null), n("0004", "0003"), n("0005", "0006"), n("0006", "0005")]);
+    expect(nearestConfigAncestor(tree, "0001")).toBeNull();
+    expect(nearestConfigAncestor(tree, "0002")).toBeNull();
+    expect(nearestConfigAncestor(tree, "0004")).toBeNull();
+    expect(nearestConfigAncestor(tree, "0099")).toBeNull();
+    expect(nearestConfigAncestor(tree, "0005")).toBeNull();
   });
 });
