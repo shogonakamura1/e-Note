@@ -145,7 +145,9 @@ Tauri に依存しない部分（frontmatter / sections / scan / reconcile / ops
 
 - run は `runs/` 直下のフォルダ。自然順（`seed2` < `seed10`）。`metrics.json` が無い run は `metrics: null`。
   `outputs/` の中身は読まない（有無だけ見る）。
-- `hasResults` = 読めた（中身のある）`runs/<run>/metrics.json` が 1 つでもある。issue は常に false（runs を読まない）。
+- `hasResults` = 読めた（中身のある）`runs/<run>/metrics.json` が 1 つでもあるか、`summary.md` に中身がある（空白だけは除く。2026-12-03）。
+  数値で測らない実験（AI に仕分けさせた結果を読む、など）は、結果を summary.md に文章で書く。書いた時点で予測がロックされる。
+  issue・出発点は常に false。
 - 出発点（`type: start`）：`config.yaml` は実験と同じく読む。`runs/` と `summary.md` は読まずに警告。親があれば警告（ノードは読む）。
   ファイル上の status は無視して常に `start`（start 以外の値なら警告）。出発点の下の issue も警告。
 - `figures` = `figures/` 内の png / jpg / jpeg / gif / webp のファイル名。
@@ -603,6 +605,7 @@ stats.ts の比較相手との差（2026-11-30 追加。表示の目安で、ゲ
    「まだ結果はありません。`runs/<run名>/metrics.json` を置くと取り込まれます」。
 8. **結果**（印字紙）：runs の表（平均 ± std の行つき。pending / error は印を付ける）、
    summary.md（react-markdown で表示、編集可。リンクは開かない）、figures のサムネイル（押すと拡大）。
+   summary.md はいつでも書ける。runs/ が無い実験では「結果を書く」になり、ここが結果を文章で書く場所になる（書くと予測がロックされる）。
 9. **予測とのズレ**（ペン）
 10. **考察**（ペン）
 11. **この先**：子ノードの一覧（id・タイトル・その rationale ＝ このノードから見た「次の判断」。issue は「issue」と添える）と

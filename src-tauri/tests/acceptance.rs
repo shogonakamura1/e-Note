@@ -364,6 +364,28 @@ fn ac7_results_arriving_lock_prediction_and_mark_done() {
     );
 }
 
+#[test]
+fn ac7_text_result_in_summary_also_locks_prediction() {
+    // 数値でない結果（文章）は summary.md に書く。書いた時点で結果が入ったとして予測をロックする
+    let (_tmp, root) = sample_copy();
+    load_project(&root, NOW).unwrap();
+    let s = ops::save_summary(&root, "0003", "  \n", NOW).unwrap();
+    assert!(!node(&s, "0003").has_results, "空白だけなら結果ではない");
+    let s = ops::save_summary(
+        &root,
+        "0003",
+        "部品は試料名・実験の種類・装置名の 3 つ",
+        LATER,
+    )
+    .unwrap();
+    let n = node(&s, "0003");
+    assert!(n.has_results);
+    assert!(n.runs.is_empty());
+    assert_eq!(n.meta.prediction_locked_at.as_deref(), Some(LATER));
+    assert_eq!(n.prediction_state, PredictionState::Locked);
+    assert_eq!(n.meta.status, NodeStatus::Done);
+}
+
 // 8 ------------------------------------------------------------------------
 
 #[test]

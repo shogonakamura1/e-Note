@@ -1,4 +1,7 @@
-/** 結果の境界線と、結果（印字紙：runs の表・summary.md・図）。結果がまだなら「実行のしかた」。 */
+/**
+ * 結果の境界線と、結果（印字紙：runs の表・summary.md・図）。結果がまだなら「実行のしかた」。
+ * summary.md はいつでも書ける（数値で測らない実験は、ここに文章で結果を書く）。
+ */
 import { useMemo } from "react";
 import type { ReactNode } from "react";
 import type { ExperimentNode } from "../../../lib/types";
@@ -36,14 +39,13 @@ export function ResultsBoundary({ node }: ResultsBoundaryProps) {
   return (
     <div className="results-boundary is-waiting" role="separator" aria-label="結果はまだ">
       <span className="results-boundary__text">
-        まだ結果はありません。<code>nodes/{node.dirName}/runs/&lt;run名&gt;/metrics.json</code> を置くと取り込まれます
+        まだ結果はありません。<code>nodes/{node.dirName}/runs/&lt;run名&gt;/metrics.json</code> を置くか、結果を文章で書くと取り込まれます
       </span>
     </div>
   );
 }
 
 export function ResultsRow({ node, base, onSaveSummary, runGuide }: ResultsSectionProps) {
-  const hasAnything = node.runs.length > 0 || node.summary !== null || node.figures.length > 0;
   const baseId = base !== null && base.hasResults ? base.id : null;
   const baseRunList = base?.runs;
   // 同じ比較相手なら同じものを渡す（表と図の集計を描くたびにやり直さない）
@@ -62,7 +64,7 @@ export function ResultsRow({ node, base, onSaveSummary, runGuide }: ResultsSecti
           <ResultCharts nodeId={node.id} runs={node.runs} base={baseRuns} />
         </div>
       ) : null}
-      {hasAnything || node.hasResults ? <SummaryBlock summary={node.summary} onSave={onSaveSummary} /> : null}
+      <SummaryBlock summary={node.summary} hasRuns={node.runs.length > 0} onSave={onSaveSummary} />
       {node.figures.length > 0 ? (
         <div className="slip slip--figures">
           <div className="slip__caption">
