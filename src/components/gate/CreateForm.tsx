@@ -1,8 +1,7 @@
 /**
  * 実験の作成フォーム（docs/architecture.md 6.6）：タイトル、スラッグ（タイトルから候補。手で直したら追従をやめる）、
  * 次の判断（必須）。issue から作るときは issue のタイトルと内容を上に見せ、「考察済みになったら #issue を閉じる」
- * （closes。既定で入れる）を置く。新しい出発点（親なし）では、config.yaml を雛形から始めるか既存の実験から
- * コピーするかを選ぶ（新しいデータが届いた・別の視点から始める、のどちらにも使えるように）。
+ * （closes。既定で入れる）を置く。新しい木は出発点から始めるので、ここで親なしの実験は作らない（StartForm）。
  * Enter での送信は、変換中の Enter を除いて明示的に扱う。
  */
 import { useId, useState } from "react";
@@ -18,8 +17,6 @@ export interface CreateFormValues {
   slug: string;
   rationale: string;
   closes: boolean;
-  /** 新しい出発点のときだけ。config.yaml のコピー元の実験。null なら雛形。 */
-  configFrom: string | null;
 }
 
 export interface CreateFormProps {
@@ -29,10 +26,8 @@ export interface CreateFormProps {
   carrier: ExperimentNode | null;
   parentSkip: ParentSkipInput | null;
   submitting: boolean;
-  /** 親なしで作るときのボタンの名前（「最初のノードを作る」「新しい出発点を作る」）。 */
+  /** 親なしで作るときのボタンの名前（API の後方互換。画面からは使わない）。 */
   rootLabel?: string;
-  /** 親なしで作るときに config.yaml をコピーできる実験（新しい順）。 */
-  configSources?: readonly ExperimentNode[];
   onCancel: () => void;
   onSubmit: (values: CreateFormValues) => void;
 }
@@ -77,7 +72,7 @@ function IssueQuote({ issue }: IssueQuoteProps) {
 }
 
 function useCreateFormState(fromIssue: boolean) {
-  const [values, setValues] = useState<CreateFormValues>({ title: "", slug: "", rationale: "", closes: fromIssue, configFrom: null });
+  const [values, setValues] = useState<CreateFormValues>({ title: "", slug: "", rationale: "", closes: fromIssue });
   const [slugTouched, setSlugTouched] = useState(false);
   const set = (patch: Partial<CreateFormValues>) => setValues((v) => ({ ...v, ...patch }));
   const setTitle = (title: string) =>
@@ -91,34 +86,15 @@ function useCreateFormState(fromIssue: boolean) {
 
 function rationaleLabel(parent: ExperimentNode | null): string {
   if (!parent) return "なぜここから始めるか";
+  if (parent.meta.type === "start") return "最初の判断（何を確かめるか）";
   if (parent.meta.type === "issue") return `次の判断（#${parent.id} をどう確かめるか）`;
   return `次の判断（${parent.id} の結果を見て、なぜこれをやるか）`;
 }
 
-interface ConfigSourceFieldProps {
-  id: string;
-  sources: readonly ExperimentNode[];
-  value: string | null;
-  onChange: (value: string | null) => void;
-}
-
-/** 新しい出発点の config.yaml の始め方。 */
-function ConfigSourceField({ id, sources, value, onChange }: ConfigSourceFieldProps) {
-  return (
-    <>
-      <label className="field-label" htmlFor={id}>
-        config.yaml
-      </label>
-      <select id={id} className="tool-input" value={value ?? ""} onChange={(e) => onChange(e.target.value === "" ? null : e.target.value)}>
-        <option value="">雛形から始める</option>
-        {sources.map((n) => (
-          <option key={n.id} value={n.id}>
-            {n.id} {n.meta.title} をコピー
-          </option>
-        ))}
-      </select>
-    </>
-  );
+/** config.yaml をどこからコピーするか（出発点の下なら出発点、ほかはゲートを持つノード）。 */
+function configNote(parent: ExperimentNode | null, carrier: ExperimentNode | null): string {
+  if (parent?.meta.type === "start") return `出発点 ${parent.id} の config.yaml をコピーします。`;
+  return carrier ? `${carrier.id} の config.yaml をコピーします。` : "推奨カテゴリの雛形で config.yaml を作ります。";
 }
 
 export function CreateForm({
@@ -127,15 +103,13 @@ export function CreateForm({
   parentSkip,
   submitting,
   rootLabel = "最初のノードを作る",
-  configSources = [],
   onCancel,
   onSubmit,
 }: CreateFormProps) {
   const fromIssue = parent?.meta.type === "issue";
   const { values, slugTouched, set, setTitle, setSlug } = useCreateFormState(fromIssue);
   const [tried, setTried] = useState(false);
-  const ids = { title: useId(), slug: useId(), rationale: useId(), closes: useId(), config: useId() };
-  const choosesConfig = parent === null && configSources.length > 0;
+  const ids = { title: useId(), slug: useId(), rationale: useId(), closes: useId() };
   const errors = validate(values);
   const shown = (key: keyof Validation) => (tried ? errors[key] : null);
   const slugHint = !slugTouched && values.title !== "" && values.slug === "";
@@ -143,7 +117,7 @@ export function CreateForm({
   const submit = () => {
     setTried(true);
     if (errors.title || errors.slug || errors.rationale || submitting) return;
-    onSubmit({ ...values, title: values.title.trim(), closes: fromIssue && values.closes, configFrom: parent === null ? values.configFrom : null });
+    onSubmit({ ...values, title: values.title.trim(), closes: fromIssue && values.closes });
   };
   const onEnter = (event: KeyboardEvent<HTMLInputElement>) => {
     if (!isCommitEnter(event)) return;
@@ -201,7 +175,7 @@ export function CreateForm({
         value={values.rationale}
         minRows={2}
         aria-invalid={Boolean(shown("rationale"))}
-        placeholder={parent ? "例：seed間のばらつきがサンプリング由来か確かめたい" : "例：新しいデータが届いたので、いまの設定のまま測り直す"}
+        placeholder="例：seed間のばらつきがサンプリング由来か確かめたい"
         onChange={(e) => set({ rationale: e.target.value })}
       />
       <ErrorText message={shown("rationale")} />
@@ -213,13 +187,7 @@ export function CreateForm({
         </label>
       ) : null}
 
-      {choosesConfig ? (
-        <ConfigSourceField id={ids.config} sources={configSources} value={values.configFrom} onChange={(configFrom) => set({ configFrom })} />
-      ) : (
-        <p className="create-form__note">
-          {carrier ? `${carrier.id} の config.yaml をコピーします。` : "推奨カテゴリの雛形で config.yaml を作ります。"}
-        </p>
-      )}
+      <p className="create-form__note">{configNote(parent, carrier)}</p>
       <div className="modal__actions">
         <button type="button" className="btn btn--quiet" onClick={onCancel}>
           やめる

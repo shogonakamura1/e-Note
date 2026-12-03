@@ -25,6 +25,7 @@ import { RationaleRow } from "./RationaleRow";
 import { ResultsBoundary, ResultsRow } from "./results/ResultsSection";
 import { FromIssueRow } from "./FromIssueRow";
 import { IssuePage } from "./IssuePage";
+import { StartPage } from "./StartPage";
 import { NodePageContext } from "./nodePageContext";
 import { SkipBand } from "./SkipBand";
 
@@ -88,6 +89,15 @@ export function NodePage({ snapshot, node }: NodePageProps) {
     <NodePageContext.Provider value={pageInfo}>
       {node.meta.type === "issue" ? (
         <IssuePage node={node} parent={parent} tree={tree} saveMeta={save.meta} saveBody={save.section("question")} />
+      ) : node.meta.type === "start" ? (
+        <StartPage
+          snapshot={snapshot}
+          node={node}
+          tree={tree}
+          saveMeta={save.meta}
+          saveBody={save.section("question")}
+          saveConfig={save.config}
+        />
       ) : (
         <ExperimentPage snapshot={snapshot} node={node} save={save} />
       )}

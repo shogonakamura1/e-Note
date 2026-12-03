@@ -115,7 +115,7 @@
 | `yaml_value.rs` | YAML → JSON 値の変換、スカラーの書式 |
 | `scan.rs` | プロジェクトフォルダ → `ProjectSnapshot` + issues |
 | `reconcile.rs` | 予測ロックとステータスの自動更新 |
-| `ops.rs` / `ops_create.rs` | セクション保存・メタ更新・config/summary 保存・EXPERIMENTS.md 生成 / ノード作成 |
+| `ops.rs` / `ops_create.rs` / `ops_delete.rs` | セクション保存・メタ更新・config/summary 保存・EXPERIMENTS.md 生成 / ノード作成 / ノード削除（ゴミ箱へ、子をつなぎ直す） |
 | `watcher.rs` | `notify` によるファイル監視とイベント送出 |
 | `app_menu.rs` | メニューと、保存を待ってから終了する段取り（3.6） |
 | `recent.rs` | 最近開いたプロジェクト（アプリ設定フォルダの `recent.json`） |
@@ -146,6 +146,8 @@ Tauri に依存しない部分（frontmatter / sections / scan / reconcile / ops
 - run は `runs/` 直下のフォルダ。自然順（`seed2` < `seed10`）。`metrics.json` が無い run は `metrics: null`。
   `outputs/` の中身は読まない（有無だけ見る）。
 - `hasResults` = 読めた（中身のある）`runs/<run>/metrics.json` が 1 つでもある。issue は常に false（runs を読まない）。
+- 出発点（`type: start`）：`config.yaml` は実験と同じく読む。`runs/` と `summary.md` は読まずに警告。親があれば警告（ノードは読む）。
+  ファイル上の status は無視して常に `start`（start 以外の値なら警告）。出発点の下の issue も警告。
 - `figures` = `figures/` 内の png / jpg / jpeg / gif / webp のファイル名。
 - YAML → JSON：文字列でないキーは文字列化、NaN/Inf は文字列化、タグは捨てる。
 - `experimentsMd`：ファイル無し=`missing`、テンプレートと同一=`current`、違う=`outdated`。
@@ -153,7 +155,7 @@ Tauri に依存しない部分（frontmatter / sections / scan / reconcile / ops
 ### 3.3 reconcile（読み込みのたびに実行。冪等）
 
 スキャンの直後に各ノードへ適用し、変更があれば node.md を書き換えて読み直す。
-「いま空か」は正規化後の本文で判定する。規則 1〜5 は experiment だけに当てる（issue には当てない）。
+「いま空か」は正規化後の本文で判定する。規則 1〜5 は experiment だけに当てる（issue・出発点には当てない。出発点は書き換えない）。
 
 1. **ロック**：`hasResults` かつ `prediction_locked_at` が null → `prediction_locked_at = いま`、
    `prediction_hash = sha256(予測)`。
@@ -182,7 +184,7 @@ Tauri に依存しない部分（frontmatter / sections / scan / reconcile / ops
   - `prediction_hash` が空文字列のハッシュ → 予測が空なら `missing`、空でなければ `late`
   - `prediction_hash` がいまの予測のハッシュと一致 → `locked`
   - それ以外 → `tampered`
-- `gate`（experiment ノードのみ。issue は常に `clear`）
+- `gate`（experiment ノードのみ。issue・出発点は常に `clear`）
   - 「予測とのズレ」「考察」が両方空でない → `clear`
   - どちらかが空で、有効な skip の trigger が `presentation` → `deferred`
   - それ以外 → `required`（`next_child` でスキップ済みでも、次の子作成でもう一度聞く）
@@ -209,8 +211,9 @@ Tauri に依存しない部分（frontmatter / sections / scan / reconcile / ops
 | `create_node(root, input)` | 下記 |
 | `save_section(root, nodeId, section, content)` | 下記 |
 | `update_node_meta(root, nodeId, patch)` | 下記 |
-| `save_config(root, nodeId, content)` | YAML として読めて、トップレベルがマッピングか空のときだけ保存。experiment のみ |
+| `save_config(root, nodeId, content)` | YAML として読めて、トップレベルがマッピングか空のときだけ保存。experiment と出発点 |
 | `save_summary(root, nodeId, content)` | `summary.md` を保存（無ければ作る） |
+| `delete_node(root, nodeId)` | ノードを消す（下記。2026-12-03） |
 | `generate_experiments_md(root, overwrite)` | テンプレートを書く。内容の違うファイルがあり overwrite=false なら `already_exists` |
 | `export_markdown(suggestedName, content)` | 保存ダイアログ（既定の場所はプロジェクトフォルダ）を出して書く。パスか null |
 | `read_figure(nodeId, fileName)` | data URL。ファイル名に区切り文字を許さない。拡張子は画像のみ。20MB まで |
@@ -228,6 +231,9 @@ Tauri に依存しない部分（frontmatter / sections / scan / reconcile / ops
   （前の skip は上書き）。reason は空でないこと。`gate` が `required` 以外なら `parentSkip` は無視する。
   `closes` は親が issue のときだけ書く（それ以外は false）。
 - **issue を作るとき**：ゲートをかけない（`parentSkip` は無視）。`status: open`。`body` を `## 問い` に書く。
+- **出発点を作るとき**（`nodeType: "start"`、2026-12-03）：親なしだけ（親があれば `invalid_input`）。`body`（なぜここから始めるか）は必須で `## 問い` に書く。
+  `status: start`。ゲートなし。config.yaml は `configFrom`（実験か出発点）のコピー、無ければ雛形。issue は出発点の下に作れない。
+  出発点の下の実験は、出発点の config.yaml をコピーする（いちばん近い実験か出発点。issue を飛ばす）。ゲートを持つノードは実験だけなので、出発点で止まる。
   config.yaml・runs/ は作らない。
 - 親なし：ルート（新しい出発点）を作る。`nodes/` が無ければ作る。`config.template.yaml` が無ければ既定の内容
   （`docs/folder-convention.md` の例）で作る。
@@ -242,6 +248,7 @@ Tauri に依存しない部分（frontmatter / sections / scan / reconcile / ops
 **save_section**
 
 - `prediction` で `predictionState` が `locked` / `tampered` → `prediction_locked`。
+- issue と出発点は `question` だけ（ほかは `invalid_input`）。
 - 書いたあと reconcile をかけて返す（考察済みへの昇格、負債の解消、後付けの記録がここで起きる）。
 
 **update_node_meta**
@@ -252,7 +259,20 @@ Tauri に依存しない部分（frontmatter / sections / scan / reconcile / ops
 - `closes`：experiment のみ。親が issue でないのに true なら `invalid_input`。
 - `issueState`：issue のみ。`closed` なら `status: closed`、`closed_at = いま`、`closed_by: null`（手で閉じた）、
   `close_reason`。`open` なら `status: open`、`closed_at` / `closed_by` / `close_reason` を `null`。
-- 種別（experiment / issue）は変えられない。issue から実験を始めるときは、issue を残したまま子の実験を作る。
+- 出発点は `title` だけ（ほかのフィールドが入っていれば `invalid_input`、何も書かない）。
+- 種別（experiment / issue / start）は変えられない。issue から実験を始めるときは、issue を残したまま子の実験を作る。
+
+**save_config / save_summary**：config.yaml は実験と出発点に書ける（issue は `invalid_input`）。summary.md は実験だけ。
+
+**delete_node**（2026-12-03）
+
+- 消すノードの子を、消すノードの親（無ければ親なし）につなぎ直す。子の node.md は `parent`（と `closes`）の行だけ差し替える。
+- 書く前に確かめる：issue の子が issue・出発点の下に入ることになるなら `invalid_input` で何もしない。
+  issue から外れる実験の `closes: true` は `false` にする（closes は親が issue のときだけ意味を持つ）。
+- フォルダは完全には消さず、macOS のゴミ箱へ移す（`trash` クレートの NSFileManager の方式。Finder を操作する方式は
+  配布版で Apple Events の許可が要るので使わない。そのぶん Finder の「戻す」は出ないが、ゴミ箱から取り出せる。テストでは移す処理を差し替える）。
+- 子の書き換えの途中やゴミ箱へ移すのに失敗したら、書き換えた子を元に戻してエラーを返す。
+- 消したノードの skip（考察負債）は一緒に消える。issue の `closed_by` が消したノードを指していても、そのまま残す。
 
 ### 3.5 監視
 
@@ -354,7 +374,9 @@ Tauri に依存しない部分（frontmatter / sections / scan / reconcile / ops
 
 - `buildTree`：子は id 昇順。親が存在しない・自分自身・循環に含まれるノードは `isOrphan: true` でルートに置く。
   どんな入力でも全ノードをちょうど 1 回含め、無限ループしない。
-- `nearestExperimentAncestor(tree, id)`：id の親からたどって最初の experiment（無ければ null）。
+- `nearestExperimentAncestor(tree, id)`：id の親からたどって最初の experiment（無ければ null）。出発点で止まる（出発点は実験ではない）。
+- `nearestConfigAncestor(tree, id)`：id の親からたどって最初の experiment か出発点（issue を飛ばす）。条件の差分の比較相手。
+  `useProjectDerived` の `diffBase` はこれを使う（出発点の下の最初の実験は、出発点の config.yaml と比べる）。出発点自身は比較相手なし（必須キーを出す）。
   条件の diff の比較相手、ゲートを持つノード、書き出しの「条件（親との差分）」に使う。
 - `layoutCanvas(tree, sizeOf, options)`：キャンバスの配置。各ノードの実際の幅・高さ（`sizeOf(id)`）を受け取り、
   親の右に子（列の x は「その深さのカードの最大幅」の累積＋列の間隔）、兄弟は上下に間隔を空けて積み、
@@ -399,7 +421,8 @@ stats.ts の比較相手との差（2026-11-30 追加。表示の目安で、ゲ
 
 ルート→対象ノードの各ノードについて、次の順で出す。空欄は `（未記入）` と明記する（隠さない）。
 経路上の issue は短く出す：見出し `## 0006 issue：<タイトル>`、状態（未解決／解決（0007）／見送り）、内容。
-実験の「条件」は、いちばん近い祖先の実験との差分。
+経路上の出発点も短く出す：見出し `## 0005 出発点：<タイトル>`、作成日、「なぜここから始めるか」、条件（config.yaml の全文）。
+実験の「条件」は、いちばん近い祖先の実験か出発点との差分（出発点の直下なら「条件（出発点 0005 との差分）」）。
 
 ```markdown
 # <プロジェクト名>：<対象ノードのタイトル> までの判断過程
@@ -508,6 +531,8 @@ stats.ts の比較相手との差（2026-11-30 追加。表示の目安で、ゲ
   issue は出さない。
 - issue から生やした実験には「#0006 から」と、`closes` なら「考察済みで閉じる」を小さく添える（「閉じる」だけではカードを閉じる操作と紛れるため）。
 - issue には、生やした実験の数と状態（GitHub の issue に紐づく PR の一覧のように、例「実験 2：考察済み 1」）を出す。
+- 出発点（2026-12-03）：青緑の罫と小さな四角の印、「出発点」、タイトル、条件（ルートと同じく必須キー）、なぜここから始めるか（2 行まで）、
+  始めた実験の数（「実験 2：考察済み 1」）。＋はメニューを出さず、そのまま実験を作る（ゲートなし）。
 - 問い（ペン、2 行まで）。
 - 結果：最初の指標の平均 ± std と run 数。結果が無ければ「結果なし」。
   比較相手（いちばん近い祖先の実験）に結果があれば、その下に最初の指標の小さな図（行は比較相手とこのノード。目盛りなし・飾り）。
@@ -601,6 +626,12 @@ stats.ts の比較相手との差（2026-11-30 追加。表示の目安で、ゲ
   書くので色だけに頼らない。目盛りの数字・行の名前は文字の色で、データの色では塗らない。点にはツールチップ（run 名と値）。
   図は表の補助（同じ値は表にある）。
 
+**削除**（2026-12-03）：実験・issue・出発点の見出しに「削除」。押すと確認のモーダル（ブレーキの色）で、「nodes/<dir> をゴミ箱に移します」「<子> は <親> の下につなぎ直します（親が無ければ、親のないノードになります）」「結果（run N 件）も一緒に移ります」を見せてから消す。未保存の入力は先に保存しきる。消したノードを開いていたら閉じる。
+
+**出発点のページ**（2026-12-03）：見出し（id・「出発点」・タイトル・作成日・「Finder で表示」・「削除」）、**なぜここから始めるか**（ペン。`## 問い`）、
+**条件**（出発時の config.yaml。編集できる）、**この先**（始めた実験の一覧と「実験を作る」）。予測・結果・予測とのズレ・考察の欄は出さない。
+出発点の下の実験のページでは、判断理由の見出しが「出発点 0005 からの判断」、条件の見出しが「出発点 0005 との差分」になる。
+
 **issue のページ**（issue のカードを開いたとき）：実験のページより短い。
 1. 見出し：id、タイトル（その場で編集）、「issue」、状態（未解決／解決／見送り、閉じた日と閉じた実験）。「Finder で表示」。
 2. **内容**（ペン。node.md の `## 問い`）。どこで思いついたか（親の実験へのリンク。親なしなら「どの実験にも属さない」）。
@@ -618,7 +649,8 @@ issue を書いてから実験を作る経路でもブレーキが効くよう�
 | experiment のカードの「＋」→「実験を作る」、「この先」の「実験を作る」 | そのカードの子の実験 | そのカード |
 | experiment のカードの「＋」→「issue を書く」、見出しの「issue を書く」、「この先」の「issue を書く」 | そのカードの子の issue | なし |
 | issue のカードの「＋」、issue のページの「この issue から実験を作る」 | その issue の子の実験 | issue の親の実験（無ければなし） |
-| キャンバスの木の下の「＋ 新しい出発点」、プロジェクト名のメニュー「新しい出発点を作る」 | 親なしの実験 | なし |
+| キャンバスの木の下の「＋ 新しい出発点」、プロジェクト名のメニュー「新しい出発点を作る」、空のプロジェクトの「出発点を作る」 | 出発点（新しい木はかならず出発点から。2026-12-03） | なし |
+| 出発点のカードの「＋」、出発点のページの「実験を作る」 | その出発点の子の実験 | なし |
 | プロジェクト名のメニュー「issue を書く」 | 親なしの issue（どの実験にも属さない、先の話） | なし |
 
 **実験を作るとき**は、未保存の入力を保存し終えてから、ゲートを持つノード（3.3。`nearestExperimentAncestor`）の `gate` を見る。
@@ -630,8 +662,9 @@ issue を書いてから実験を作る経路でもブレーキが効くよう�
     - 発表準備（書き出し）のときまで聞かない（`presentation`）
 - `clear` / `deferred`、またはスキップ入力後 → **実験の作成フォーム**：タイトル、スラッグ
   （タイトルから候補を出す。手で直したら追従をやめる）、次の判断（必須）。「<id> の config.yaml をコピーします」と添える。
-  新しい出発点（親なし）では、次の判断の代わりに「なぜここから始めるか」、config.yaml は
-  「雛形から始める」（既定）か「<id> <タイトル> をコピー」（実験を新しい順に）を選ぶ（`configFrom`）。
+  出発点の下の実験では、次の判断の見出しが「最初の判断（何を確かめるか）」、添え書きが「出発点 <id> の config.yaml をコピーします」。
+- **出発点の作成フォーム**：タイトル、スラッグ、なぜここから始めるか（必須）、config.yaml は
+  「雛形から始める」（既定）か「<id> <タイトル> をコピー」（実験と出発点を新しい順に）を選ぶ（`configFrom`）。作ったら出発点のカードを開く。
   issue から作るときは、issue のタイトルと内容をフォームの上に見せ、
   「この実験が考察済みになったら #<issue> を閉じる」のチェック（既定で入れる。`closes`）を置く。
 - スキップは実験が実際に作られるときに `createNode` の `parentSkip` で一緒に記録する（途中でやめたら記録しない）。
@@ -694,6 +727,7 @@ issue を書いてから実験を作る経路でもブレーキが効くよう�
 
 - 初期データは `samples/llm-prompt-study/` と同じ内容（4 ノード）。
 - `Backend` の全メソッドをメモリ上で実装する。reconcile・ゲート・予測ロックは 3.3 / 3.4 の規則を簡略に再現する。
+  出発点の作成・編集の制限・ゲートなし・config のコピー元も本物と同じ規則（エラーの code も同じ）。
 - `window.__enoteMock` に、外部変更を模す操作を出す：
   `addRun(nodeId, runName?, metrics?)`（結果の到着 → `onProjectChanged` が飛ぶ）、`reset()`、
   `setClaudeAvailable(false)`（claude CLI が見つからない状態）。
@@ -713,7 +747,7 @@ issue を書いてから実験を作る経路でもブレーキが効くよう�
   ファイル監視で結果の到着を検知してロックされた瞬間に、印が押される動きを 1 回だけ入れる
   （`prefers-reduced-motion` では動かさない）。「予測なし」「後付け」は角印。
 - **文言**（2026-12-01）：説明は 1 文まで。理由・心構え・念押し（「あとで読み返すのは自分です」など）は書かない。同じ注意（問い・予測・考察は人が書く、metrics.json の置き方など）は 1 か所でだけ言う。
-- **種別のアクセント**（2026-11-30）：実験＝青（`--kind-experiment`）、issue＝赤（`--kind-issue`）。カードと開いたページの上端の細い線（インデックスカードの罫）、カードのタイトルの下線（薄く）、見出しの種別の表示にだけ使い、全体には塗らない。issue の赤はブレーキの朱（オレンジ寄り）と見分けられるよう深紅寄りにする。どちらも紙に対して 4.9:1 以上。
+- **種別のアクセント**（2026-11-30）：実験＝青（`--kind-experiment`）、issue＝赤（`--kind-issue`）、出発点＝青緑（`--kind-start`、2026-12-03。紙に対して 5.5:1）。カードと開いたページの上端の細い線（インデックスカードの罫）、カードのタイトルの下線（薄く）、見出しの種別の表示にだけ使い、全体には塗らない。issue の赤はブレーキの朱（オレンジ寄り）と見分けられるよう深紅寄りにする。どちらも紙に対して 4.9:1 以上。
 - **表紙とページ**：キャンバスと上部バーは濃い緑の表紙。閉じたカードは表紙に置いた小さな無地の紙片、
   開いたカードは表紙の上に広げた方眼紙のページ。開く・閉じるの動きは「紙が広がる／畳まれる」（transform と opacity だけ。
   `prefers-reduced-motion` では動かさない）。

@@ -76,6 +76,18 @@ export function makeNode(spec: NodeSpec): ExperimentNode {
   };
 }
 
+/**
+ * 出発点（type: start）。status は start、gate は clear（バックエンドがそう返す）。
+ * `parent` は省略すると null（出発点は親を持たない）。規約違反を試すときだけ渡す。
+ */
+export function makeStartNode(spec: NodeSpec): ExperimentNode {
+  return makeNode({
+    gate: "clear",
+    ...spec,
+    meta: { status: "start", type: "start", ...spec.meta },
+  });
+}
+
 export function makeRun(
   name: string,
   metrics: Record<string, number> | null,

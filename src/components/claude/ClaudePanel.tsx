@@ -53,7 +53,9 @@ function Target({ snapshot, node, base, disabled }: TargetProps) {
     return (
       <section className="claude-target" aria-label="対象">
         <p className="claude-target__none">
-          {node === null ? "実験のカードを開くと、そのノードの結果サマリや条件の変更案を頼めます。" : "issue には下書きを頼めません。質問はできます。"}
+          {node === null
+            ? "実験のカードを開くと、そのノードの結果サマリや条件の変更案を頼めます。"
+            : `${node.meta.type === "start" ? "出発点" : "issue"} には下書きを頼めません。質問はできます。`}
         </p>
       </section>
     );

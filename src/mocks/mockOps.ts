@@ -9,11 +9,12 @@ import type {
   NodeMeta,
   NodeMetaPatch,
   NodeSections,
+  NodeStatus,
   SectionKey,
 } from "../lib/types";
 import { ROOT_CONFIG_SKELETON, trimBlankLines, type MockNode } from "./fixtures";
 import { MiniYamlError, parseMiniYaml } from "./miniYaml";
-import { gateCarrier, gateOf, hasResults, nowRfc3339, predictionStateOf } from "./mockReconcile";
+import { configHolder, gateCarrier, gateOf, hasResults, nowRfc3339, predictionStateOf } from "./mockReconcile";
 
 export function fail(code: BackendErrorCode, message: string): never {
   const error: BackendError = { code, message };
@@ -72,17 +73,37 @@ function applyGateSkip(nodes: MockNode[], input: CreateNodeInput, now: string): 
   return replaceNode(nodes, { ...carrier, meta: { ...carrier.meta, skip } });
 }
 
-/** 親子の組み合わせ：experiment の親は experiment / issue / なし。issue の親は experiment / なし。 */
+/**
+ * 親子の組み合わせ：experiment の親は experiment / issue / 出発点 / なし。issue の親は experiment / なし。
+ * 出発点は親を持てない（ルートだけ）。
+ */
 function checkParent(nodes: readonly MockNode[], input: CreateNodeInput): MockNode | null {
   if (input.parentId === null) return null;
+  if (input.nodeType === "start") fail("invalid_input", "出発点は親を持てません。新しい木の最初に作ってください。");
   const parent = findNode(nodes, input.parentId);
   if (input.nodeType === "issue" && parent.meta.type === "issue") {
     fail("invalid_input", "issue の下に issue は書けません。この issue から実験を作るか、親の実験に issue を書いてください。");
   }
+  if (input.nodeType === "issue" && parent.meta.type === "start") {
+    fail("invalid_input", "出発点の下には実験だけを作れます。issue は実験の下に書いてください。");
+  }
   return parent;
 }
 
-/** 新しい出発点（親のない実験）の config のコピー元。Rust の config_source_for_root と同じ規則。 */
+/** 種別ごとの必須項目：実験は次の判断、出発点はなぜここから始めるか。 */
+function checkRequiredText(input: CreateNodeInput): void {
+  if (input.nodeType === "experiment" && input.rationale.trim() === "") {
+    fail("invalid_input", "次の判断（なぜこのノードを作るか）を書いてください。");
+  }
+  if (input.nodeType === "start" && input.body.trim() === "") {
+    fail("invalid_input", "なぜここから始めるかを書いてください。");
+  }
+}
+
+/**
+ * 出発点（と、後方互換の親のない実験）の config のコピー元。Rust の config_source_for_root と同じ規則。
+ * コピー元は experiment か出発点。issue は invalid_input、無い id は not_found。
+ */
 function configSourceForRoot(nodes: readonly MockNode[], input: CreateNodeInput): MockNode | null {
   if (input.configFrom === null) return null;
   if (input.nodeType === "issue") fail("invalid_input", "issue には config.yaml がありません。");
@@ -92,26 +113,43 @@ function configSourceForRoot(nodes: readonly MockNode[], input: CreateNodeInput)
   return source;
 }
 
+const INITIAL_STATUS: Readonly<Record<CreateNodeInput["nodeType"], NodeStatus>> = {
+  experiment: "draft",
+  issue: "open",
+  start: "start",
+};
+
 function newMeta(id: string, title: string, input: CreateNodeInput, parent: MockNode | null, now: string): NodeMeta {
-  const isIssue = input.nodeType === "issue";
+  const isExperiment = input.nodeType === "experiment";
   return {
     id,
     title,
     parent: input.parentId,
-    status: isIssue ? "open" : "draft",
+    status: INITIAL_STATUS[input.nodeType],
     type: input.nodeType,
     createdAt: now,
-    rationale: cleanOptional(input.rationale),
+    // 出発点は判断理由を書かない（なぜここから始めるかは本文の「問い」）
+    rationale: input.nodeType === "start" ? null : cleanOptional(input.rationale),
     diffOverrideReason: null,
     predictionLockedAt: null,
     predictionHash: null,
     predictionLate: false,
     skip: null,
-    closes: !isIssue && parent?.meta.type === "issue" ? input.closes : false,
+    closes: isExperiment && parent?.meta.type === "issue" ? input.closes : false,
     closedAt: null,
     closedBy: null,
     closeReason: null,
   };
+}
+
+/**
+ * 新しいノードの config.yaml。issue は持たない。出発点・親のない実験は選んだコピー元か雛形。
+ * 親のある実験はいちばん近い祖先の実験か出発点（issue を飛ばす）から。無ければ雛形。
+ */
+function newConfigRaw(nodes: readonly MockNode[], input: CreateNodeInput, rootSource: MockNode | null): string | null {
+  if (input.nodeType === "issue") return null;
+  const source = rootSource ?? configHolder(nodes, input.parentId);
+  return source ? source.configRaw : ROOT_CONFIG_SKELETON;
 }
 
 export function createNodeOp(nodes: readonly MockNode[], input: CreateNodeInput): { nodes: MockNode[]; id: string } {
@@ -119,23 +157,21 @@ export function createNodeOp(nodes: readonly MockNode[], input: CreateNodeInput)
   if (!SLUG_RE.test(input.slug)) {
     fail("invalid_input", "スラッグは英小文字・数字・ハイフンで、先頭は英数字にしてください（40 文字まで）。");
   }
-  const isIssue = input.nodeType === "issue";
-  if (!isIssue && input.rationale.trim() === "") fail("invalid_input", "次の判断（なぜこのノードを作るか）を書いてください。");
+  checkRequiredText(input);
   checkParent(nodes, input);
   const rootSource = configSourceForRoot(nodes, input);
   const now = nowRfc3339();
-  // issue を書くときはゲートをかけない
-  const withSkip = isIssue ? nodes.slice() : applyGateSkip(nodes.slice(), input, now);
+  // ゲートは実験を作るときだけ（issue・出発点は parentSkip を無視する）
+  const withSkip = input.nodeType === "experiment" ? applyGateSkip(nodes.slice(), input, now) : nodes.slice();
   const parent = input.parentId === null ? null : findNode(withSkip, input.parentId);
   const id = nextId(withSkip);
-  // config はいちばん近い祖先の実験（issue を飛ばす）からコピー。新しい出発点は選んだ実験から。無ければ雛形
-  const source = isIssue ? null : (rootSource ?? gateCarrier(withSkip, input.parentId));
-  const configRaw = isIssue ? null : source ? source.configRaw : ROOT_CONFIG_SKELETON;
+  // issue の内容・出発点のなぜここから始めるかは「## 問い」に書く
+  const question = input.nodeType === "experiment" ? "" : trimBlankLines(input.body);
   const node: MockNode = {
     dirName: `${id}-${input.slug}`,
     meta: newMeta(id, title, input, parent, now),
-    sections: { question: isIssue ? trimBlankLines(input.body) : "", prediction: "", gap: "", discussion: "" },
-    configRaw,
+    sections: { question, prediction: "", gap: "", discussion: "" },
+    configRaw: newConfigRaw(withSkip, input, rootSource),
     summary: null,
     runs: [],
     figures: [],
@@ -143,7 +179,45 @@ export function createNodeOp(nodes: readonly MockNode[], input: CreateNodeInput)
   return { nodes: [...withSkip, node], id };
 }
 
+const SECTION_LABELS: Readonly<Record<SectionKey, string>> = {
+  question: "問い",
+  prediction: "予測",
+  gap: "予測とのズレ",
+  discussion: "考察",
+};
+
+/**
+ * ノードを消して、子を消したノードの親につなぎ直す（Rust の delete_node と同じ規則）。
+ * issue が issue・出発点の下に入るなら何もせず invalid_input。issue から外れた実験の closes は false にする。
+ */
+export function deleteNodeOp(nodes: readonly MockNode[], id: string): MockNode[] {
+  const target = findNode(nodes, id);
+  const newParentId = target.meta.parent;
+  const newParent = newParentId === null ? null : (nodes.find((n) => n.meta.id === newParentId) ?? null);
+  const children = nodes.filter((n) => n.meta.parent === id);
+  for (const child of children) {
+    if (child.meta.type === "issue" && (newParent?.meta.type === "issue" || newParent?.meta.type === "start")) {
+      const place = newParent.meta.type === "issue" ? "issue" : "出発点";
+      fail("invalid_input", `${id} を消すと、issue ${child.meta.id} が${place}の下に入るので消せません。`);
+    }
+  }
+  return nodes
+    .filter((n) => n.meta.id !== id)
+    .map((n) => {
+      if (n.meta.parent !== id) return n;
+      const closes = n.meta.closes && newParent?.meta.type === "issue";
+      return { ...n, meta: { ...n.meta, parent: newParentId, closes } };
+    });
+}
+
 export function saveSectionOp(node: MockNode, section: SectionKey, content: string): MockNode {
+  // issue と出発点は「問い」だけ（本物の save_section と同じ）
+  if (node.meta.type === "issue" && section !== "question") {
+    fail("invalid_input", `issue ノードには「${SECTION_LABELS[section]}」はありません。内容は「問い」に書いてください。`);
+  }
+  if (node.meta.type === "start" && section !== "question") {
+    fail("invalid_input", `出発点には「${SECTION_LABELS[section]}」はありません。なぜここから始めるかは「問い」に書いてください。`);
+  }
   if (section === "prediction") {
     const state = predictionStateOf(node);
     if (state === "locked" || state === "tampered") {
@@ -168,7 +242,17 @@ function patchIssueState(node: MockNode, meta: NodeMeta, patch: NodeMetaPatch): 
   return { ...meta, status: "closed", closedAt: nowRfc3339(), closedBy: null, closeReason: patch.issueState.reason };
 }
 
+/** 出発点で変えられるのはタイトルだけ。 */
+function checkStartPatch(node: MockNode, patch: NodeMetaPatch): void {
+  if (node.meta.type !== "start") return;
+  const others = [patch.rationale, patch.diffOverrideReason, patch.status, patch.closes, patch.issueState];
+  if (others.some((value) => value !== undefined)) {
+    fail("invalid_input", `${node.meta.id} は出発点です。変えられるのはタイトルだけです。`);
+  }
+}
+
 export function updateMetaOp(nodes: readonly MockNode[], node: MockNode, patch: NodeMetaPatch): MockNode {
+  checkStartPatch(node, patch);
   let meta: NodeMeta = { ...node.meta };
   if (patch.title !== undefined) meta = { ...meta, title: validateTitle(patch.title) };
   if (patch.rationale !== undefined) meta = { ...meta, rationale: cleanOptional(patch.rationale) };
@@ -190,11 +274,23 @@ export function updateMetaOp(nodes: readonly MockNode[], node: MockNode, patch: 
 }
 
 export function saveConfigOp(node: MockNode, content: string): MockNode {
-  if (node.meta.type !== "experiment") fail("invalid_input", "issue には config.yaml を置けません。");
+  // 出発点は条件（出発時の config.yaml）を持つので保存できる
+  if (node.meta.type === "issue") fail("invalid_input", "issue には config.yaml を置けません。");
   const { config, error } = parseConfig(content);
   if (error) fail("parse", `${error}。保存していません。`);
   if (config !== null && (typeof config !== "object" || Array.isArray(config))) {
     fail("parse", "config.yaml のいちばん外側は「キー: 値」の並びにしてください。保存していません。");
   }
   return { ...node, configRaw: content };
+}
+
+/** 結果のサマリ（summary.md）は実験だけ。issue と出発点は invalid_input（本物の save_summary と同じ）。 */
+export function saveSummaryOp(node: MockNode, content: string): MockNode {
+  if (node.meta.type === "issue") {
+    fail("invalid_input", "issue ノードには結果のサマリはありません。issue から作った実験に書いてください。");
+  }
+  if (node.meta.type === "start") {
+    fail("invalid_input", "出発点には結果のサマリはありません。出発点から作った実験に書いてください。");
+  }
+  return { ...node, summary: content };
 }

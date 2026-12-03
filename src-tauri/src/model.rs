@@ -16,6 +16,8 @@ pub enum NodeStatus {
     Open,
     /// issue のみ。
     Closed,
+    /// 出発点のみ（常にこれ）。
+    Start,
 }
 
 impl NodeStatus {
@@ -29,6 +31,7 @@ impl NodeStatus {
             "skipped" => Some(Self::Skipped),
             "open" => Some(Self::Open),
             "closed" => Some(Self::Closed),
+            "start" => Some(Self::Start),
             _ => None,
         }
     }
@@ -43,7 +46,21 @@ impl NodeStatus {
             Self::Skipped => "skipped",
             Self::Open => "open",
             Self::Closed => "closed",
+            Self::Start => "start",
         }
+    }
+
+    /// experiment が取りうるステータス。
+    pub fn is_experiment_status(self) -> bool {
+        matches!(
+            self,
+            Self::Draft
+                | Self::Planned
+                | Self::Running
+                | Self::Done
+                | Self::Reviewed
+                | Self::Skipped
+        )
     }
 
     /// 結果が入る前の、人間が手で選べるステータス。
@@ -58,6 +75,9 @@ pub enum NodeType {
     Experiment,
     /// 次にやりたいこと・疑問。そこから実験を生やす。ファイル上の旧名 `question` もこれとして読む。
     Issue,
+    /// 出発点。新しい木の最初に置き、「なぜここから始めるか」（`## 問い`）と出発時の条件（config.yaml）を持つ。
+    /// 親を持たず、子は実験だけ。予測のロック・ステータスの自動判定・ゲートは無い。
+    Start,
 }
 
 impl NodeType {
@@ -65,6 +85,7 @@ impl NodeType {
         match s {
             "experiment" => Some(Self::Experiment),
             "issue" | "question" => Some(Self::Issue),
+            "start" => Some(Self::Start),
             _ => None,
         }
     }
@@ -73,6 +94,7 @@ impl NodeType {
         match self {
             Self::Experiment => "experiment",
             Self::Issue => "issue",
+            Self::Start => "start",
         }
     }
 }
@@ -195,6 +217,20 @@ pub struct NodeMeta {
 impl NodeMeta {
     pub fn is_issue(&self) -> bool {
         self.node_type == NodeType::Issue
+    }
+
+    pub fn is_start(&self) -> bool {
+        self.node_type == NodeType::Start
+    }
+
+    /// 予測のロック・ステータスの自動判定・ゲートの対象（experiment だけ）。
+    pub fn is_experiment(&self) -> bool {
+        self.node_type == NodeType::Experiment
+    }
+
+    /// config.yaml を持つ種別（experiment と start）。
+    pub fn has_config(&self) -> bool {
+        !self.is_issue()
     }
 
     pub fn active_skip(&self) -> Option<&SkipInfo> {
@@ -426,14 +462,15 @@ pub struct CreateNodeInput {
     pub slug: String,
     pub node_type: String,
     pub rationale: String,
-    /// issue のみ（`## 問い` に書く）。
+    /// issue と start（`## 問い` に書く。start では必須）。
     #[serde(default)]
     pub body: String,
     pub parent_skip: Option<ParentSkipInput>,
     /// experiment で親が issue のときだけ意味を持つ。
     #[serde(default)]
     pub closes: bool,
-    /// 親を持たない experiment（新しい出発点）だけ。config.yaml をこの実験からコピーする（無ければ雛形）。
+    /// 親を持たないノード（start と、従来のルートの experiment）だけ。config.yaml をこのノード
+    /// （experiment か start）からコピーする（無ければ雛形）。
     #[serde(default)]
     pub config_from: Option<String>,
 }

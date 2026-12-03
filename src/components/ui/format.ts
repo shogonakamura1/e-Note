@@ -10,6 +10,7 @@ export const STATUS_LABELS: Record<NodeStatus, string> = {
   skipped: "考察スキップ",
   open: "未解決",
   closed: "閉じた",
+  start: "出発点",
 };
 
 /** issue の状態の言い方（未解決／0007 で解決／解決／見送り）。 */

@@ -26,8 +26,11 @@ export type ExperimentStatus =
 /** issue ノードのステータス。 */
 export type IssueStatus = "open" | "closed";
 
-/** experiment なら ExperimentStatus、issue なら IssueStatus のどれか。 */
-export type NodeStatus = ExperimentStatus | IssueStatus;
+/** 出発点のステータス（常に start）。 */
+export type StartStatus = "start";
+
+/** experiment なら ExperimentStatus、issue なら IssueStatus、出発点なら start。 */
+export type NodeStatus = ExperimentStatus | IssueStatus | StartStatus;
 
 /** 結果が無いあいだだけ人間が手で切り替えられるステータス。done 以降はアプリが決める。 */
 export type ManualNodeStatus = "draft" | "planned" | "running";
@@ -36,8 +39,10 @@ export type ManualNodeStatus = "draft" | "planned" | "running";
  * - experiment: 実験（1 ノード＝1 条件設定）
  * - issue: 実験の途中でも書ける「次にやりたいこと・疑問」。そこから実験を生やす（GitHub の issue → PR）。
  *   ファイル上の旧名 `question` も issue として読む。
+ * - start: 出発点。木の最初に置く「なぜここから始めるか」（本文は `## 問い`）と出発時の config.yaml。
+ *   親を持たず、子は実験だけ。結果・予測のロック・ゲートは無い（2026-12-03）。
  */
-export type NodeType = "experiment" | "issue";
+export type NodeType = "experiment" | "issue" | "start";
 
 /** issue を閉じた理由。completed＝解決した、not_planned＝やらないと決めた。 */
 export type IssueCloseReason = "completed" | "not_planned";

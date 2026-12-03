@@ -109,7 +109,9 @@ export function ConfigRow({ node, base, viaIssue, diff, template, onSaveConfig, 
     base && diff
       ? viaIssue
         ? `config.yaml　${base.id} との差分（issue #${viaIssue} を挟む）`
-        : `config.yaml　親 ${base.id} との差分`
+        : base.meta.type === "start"
+          ? `config.yaml　出発点 ${base.id} との差分`
+          : `config.yaml　親 ${base.id} との差分`
       : "config.yaml";
   return (
     <PageRow label="条件" voice="slip" note={diff ? `変更 ${diff.countedChangeCount} キー` : null}>

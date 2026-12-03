@@ -117,9 +117,9 @@ test("開いたカードにも＋がある", async ({ page }) => {
 test("プロジェクトメニューから新しい出発点を作ると、既存のルートの下に重ならずに並び、開いた状態になる", async ({ page }) => {
   await page.locator(".project-menu__button").click();
   await page.getByRole("button", { name: "新しい出発点を作る" }).click();
-  await expect(dialog(page).getByRole("heading", { name: "新しい出発点を作る" })).toBeVisible();
+  await expect(dialog(page).getByRole("heading", { name: "出発点を作る" })).toBeVisible();
   await expect(dialog(page)).not.toContainText("考察がまだです");
-  await fillAndCreate(page, "検索を足す", "retrieval", "外部知識を使う系統を別に始める", "新しい出発点を作る");
+  await fillAndCreate(page, "検索を足す", "retrieval", "外部知識を使う系統を別に始める", "出発点を作る");
   await expect(openPage(page, "0005")).toBeVisible();
 
   await page.locator(".open-card").getByRole("button", { name: "閉じる", exact: true }).click();
@@ -151,19 +151,23 @@ test("木の下、ルートの列に「新しい出発点」の枠がある", as
   expect(box.y).toBeGreaterThan(bottom);
 });
 
-test("「新しい出発点」から、親のない実験を既存の実験の config.yaml をコピーして作れる。枠はその下へ移る", async ({ page }) => {
+test("「新しい出発点」から出発点を作れる。config.yaml は既存の実験をコピーでき、枠はその下へ移る", async ({ page }) => {
   await slot(page).click();
   const form = dialog(page);
-  await expect(form.getByRole("heading", { name: "新しい出発点を作る" })).toBeVisible();
+  await expect(form.getByRole("heading", { name: "出発点を作る" })).toBeVisible();
   await expect(form).not.toContainText("考察がまだです");
   await expect(form.getByLabel("config.yaml")).toHaveValue("");
   await form.getByLabel("config.yaml").selectOption("0002");
-  await fillAndCreate(page, "新しいデータで測り直す", "new-data", "新しいデータが届いたので、0002 の設定のまま測り直す", "新しい出発点を作る");
+  await fillAndCreate(page, "新しいデータで測り直す", "new-data", "新しいデータが届いたので、0002 の設定のまま測り直す", "出発点を作る");
 
   const page5 = openPage(page, "0005");
   await expect(page5).toBeVisible();
+  await expect(page5.locator(".node-header__kind")).toHaveText("出発点");
   await expect(page5).toContainText("なぜここから始めるか");
+  await expect(page5.locator("#field-question")).toHaveValue("新しいデータが届いたので、0002 の設定のまま測り直す");
   await expect(page5).toContainText("JSONの配列で出力");
+  // 実験ではないので、予測・結果・考察の欄は無い
+  await expect(page5.locator("#field-prediction, #field-discussion")).toHaveCount(0);
   // コピー元（考察がまだの 0002）にはスキップも負債も付かない
   await expect(debtCount(page)).toHaveText("0");
 
@@ -180,7 +184,42 @@ test("「新しい出発点」から、親のない実験を既存の実験の c
 
 test("新しい出発点の config.yaml は、選ばなければ雛形から", async ({ page }) => {
   await slot(page).click();
-  await fillAndCreate(page, "検索を足す", "retrieval", "外部知識を使う系統を別に始める", "新しい出発点を作る");
+  await fillAndCreate(page, "検索を足す", "retrieval", "外部知識を使う系統を別に始める", "出発点を作る");
   await expect(openPage(page, "0005")).toBeVisible();
   await expect(openPage(page, "0005")).not.toContainText("JSONの配列で出力");
+});
+
+/** 「新しい出発点」から出発点を作って、そのカードを閉じる。 */
+async function createStart(page: Page, title: string, slug: string, why: string) {
+  await slot(page).click();
+  await fillAndCreate(page, title, slug, why, "出発点を作る");
+  await page.locator(".open-card").getByRole("button", { name: "閉じる", exact: true }).click();
+  await expect(page.locator(".open-card")).toHaveCount(0);
+}
+
+test("出発点の＋からは、ゲートなしで最初の実験を作れる。条件は出発点からコピーされる", async ({ page }) => {
+  await createStart(page, "新しいデータで測り直す", "new-data", "新しいデータが届いた");
+  await expect(card(page, "0005")).toHaveClass(/is-start/);
+  await expect(card(page, "0005")).toContainText("まだ実験はありません");
+
+  await plus(page, "0005").click();
+  const form = dialog(page);
+  await expect(form.getByRole("heading", { name: "実験を作る" })).toBeVisible();
+  await expect(form).toContainText("出発点 0005");
+  await expect(form).toContainText("出発点 0005 の config.yaml をコピーします。");
+  await form.getByLabel("タイトル").fill("ベースライン");
+  await form.getByLabel(/フォルダ名/).fill("baseline-new");
+  await form.getByLabel(/最初の判断/).fill("まず今の設定で測る");
+  await form.getByRole("button", { name: "実験を作る" }).click();
+  await expect(dialog(page)).toHaveCount(0);
+
+  const page6 = openPage(page, "0006");
+  await expect(page6).toBeVisible();
+  await expect(page6).toContainText("出発点 0005 からの判断");
+  await expect(page6).toContainText("出発点 0005 との差分");
+  await expect(page6).toContainText("親と同じ設定です。");
+  await expect(debtCount(page)).toHaveText("0");
+
+  await page.locator(".open-card").getByRole("button", { name: "閉じる", exact: true }).click();
+  await expect(card(page, "0005")).toContainText("実験 1：考察済み 0");
 });

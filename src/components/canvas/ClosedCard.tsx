@@ -103,6 +103,7 @@ export function ClosedCard({ node, onFocusCard }: ClosedCardProps) {
   }, [metric, summary?.issue, base, node.runs, node.id]);
   if (!summary || !derived) return null;
   const isIssue = summary.issue !== null;
+  const isStart = summary.start !== null;
   const status = summary.issue ? `issue-${summary.issue.state}` : node.meta.status;
   const statusLabel = summary.issue
     ? `issue　${issueStateText(summary.issue.state, summary.issue.closedBy)}`
@@ -122,7 +123,7 @@ export function ClosedCard({ node, onFocusCard }: ClosedCardProps) {
   return (
     <button
       type="button"
-      className={`closed-card closed-card--${status} ${isIssue ? "is-issue" : ""} ${summary.issue && summary.issue.state !== "open" ? "is-closed-issue" : ""}`}
+      className={`closed-card closed-card--${status} ${isIssue ? "is-issue" : ""} ${isStart ? "is-start" : ""} ${summary.issue && summary.issue.state !== "open" ? "is-closed-issue" : ""}`}
       data-card-id={node.id}
       // 名前は id とタイトル、説明はステータス・印・結果（中身から作り、読み上げで印が落ちないように）
       aria-labelledby={`${ids.id} ${ids.title}`}
@@ -154,7 +155,13 @@ export function ClosedCard({ node, onFocusCard }: ClosedCardProps) {
       ) : null}
       <Conditions summary={summary} />
       {summary.question ? <span className="closed-card__question">{summary.question}</span> : null}
-      {summary.issue ? (
+      {summary.start ? (
+        <span className="closed-card__result closed-card__spawned" id={ids.result}>
+          {summary.start.experiments.total === 0
+            ? "まだ実験はありません"
+            : `実験 ${summary.start.experiments.total}：考察済み ${summary.start.experiments.reviewed}`}
+        </span>
+      ) : summary.issue ? (
         <span className="closed-card__result closed-card__spawned" id={ids.result}>
           {summary.issue.spawned.total === 0
             ? "まだ実験はありません"

@@ -2,7 +2,7 @@
  * frontmatter の parent からツリーを組み立てる。純粋関数のみ。
  * 仕様は docs/architecture.md「5. フロントのロジック層」を参照。
  */
-import type { ExperimentNode } from "./types";
+import type { ExperimentNode, NodeType } from "./types";
 
 export interface TreeNode {
   node: ExperimentNode;
@@ -131,20 +131,38 @@ export function pathFromRoot(tree: TreeModel, id: string): string[] {
 }
 
 /**
- * id の親からたどって最初の experiment の id（issue を飛ばす）。無ければ null。
- * 条件の diff の比較相手、ゲートを持つノード、書き出しの「条件」に使う（docs/architecture.md 5 章）。
+ * id の親からたどって、issue を飛ばし、最初に `accept` を満たすノードの id。
+ * 出発点（start）は木の始まりなので、そこで止まる（その先の祖先は見ない）。循環していても止まる。
  */
-export function nearestExperimentAncestor(tree: TreeModel, id: string): string | null {
+function walkAncestors(tree: TreeModel, id: string, accept: (type: NodeType) => boolean): string | null {
   let current = tree.byId.get(id)?.parentId ?? null;
   let guard = 0;
   while (current !== null && guard <= tree.byId.size) {
     const item = tree.byId.get(current);
     if (!item) return null;
-    if (item.node.meta.type === "experiment") return current;
+    const type = item.node.meta.type;
+    if (accept(type)) return current;
+    if (type === "start") return null;
     current = item.parentId;
     guard += 1;
   }
   return null;
+}
+
+/**
+ * id の親からたどって最初の experiment の id（issue を飛ばす。出発点で止まる）。無ければ null。
+ * ゲートを持つノード（考察を確かめる相手）に使う。出発点の下の最初の実験には null（ゲートが無い）。
+ */
+export function nearestExperimentAncestor(tree: TreeModel, id: string): string | null {
+  return walkAncestors(tree, id, (type) => type === "experiment");
+}
+
+/**
+ * id の親からたどって最初の experiment か出発点（start）の id（issue を飛ばす）。無ければ null。
+ * config.yaml を持つノードのうちいちばん近いもの。条件の diff の比較相手、書き出しの「条件」に使う。
+ */
+export function nearestConfigAncestor(tree: TreeModel, id: string): string | null {
+  return walkAncestors(tree, id, (type) => type === "experiment" || type === "start");
 }
 
 export interface CardSize {

@@ -4,7 +4,7 @@ import type { ConfigDiffEntry, ConfigDiffResult } from "./configDiff";
 import { SKIP_TRIGGER_LABELS, hasActiveSkip } from "./debt";
 import { formatMetric, summarizeRuns } from "./stats";
 import type { RunsTable } from "./stats";
-import { buildTree, nearestExperimentAncestor, pathFromRoot } from "./tree";
+import { buildTree, nearestConfigAncestor, pathFromRoot } from "./tree";
 import type { TreeModel } from "./tree";
 import type { ExperimentNode, PredictionState, ProjectSnapshot } from "./types";
 
@@ -109,37 +109,38 @@ function renderDiffBody(node: ExperimentNode, parent: ExperimentNode, snapshot: 
 }
 
 /**
- * 「条件」の比較相手。画面（useProjectDerived）と同じく、いちばん近い祖先の実験（issue を飛ばす）。
- * 比べる実験が無ければ全文を出し、見出しで理由を言う。
+ * 「条件」の比較相手。画面（useProjectDerived）と同じく、いちばん近い祖先の実験か出発点（issue を飛ばす）。
+ * 比べる相手が無ければ全文を出し、見出しで理由を言う。
  */
 type ConditionsBase =
   | { kind: "diff"; base: ExperimentNode; heading: string }
   | { kind: "full"; heading: string };
 
+function diffHeading(base: ExperimentNode, parentId: string | null): string {
+  if (parentId !== base.id) return `条件（${base.id} との差分。issue #${parentId ?? ""} から）`;
+  return base.meta.type === "start" ? `条件（出発点 ${base.id} との差分）` : `条件（親 ${base.id} との差分）`;
+}
+
 function conditionsBase(node: ExperimentNode, tree: TreeModel): ConditionsBase {
   const item = tree.byId.get(node.id);
-  const baseId = nearestExperimentAncestor(tree, node.id);
+  const baseId = nearestConfigAncestor(tree, node.id);
   const base = baseId === null ? undefined : tree.byId.get(baseId)?.node;
-  if (base !== undefined) {
-    const direct = item?.parentId === base.id;
-    return {
-      kind: "diff",
-      base,
-      heading: direct ? `条件（親 ${base.id} との差分）` : `条件（${base.id} との差分。issue #${item?.parentId ?? ""} から）`,
-    };
-  }
+  if (base !== undefined) return { kind: "diff", base, heading: diffHeading(base, item?.parentId ?? null) };
   if (item?.parentId) return { kind: "full", heading: "条件（比べる実験が無いため全文）" };
   if (node.meta.parent !== null) return { kind: "full", heading: `条件（親 ${node.meta.parent} が解決できないため全文）` };
   return { kind: "full", heading: "条件（ルート）" };
 }
 
+/** config.yaml の全文（```yaml）。無ければその旨。 */
+function fullConfig(heading: string, node: ExperimentNode): string {
+  const raw = node.configRaw;
+  const body = raw === null ? "（config.yaml なし）" : `\`\`\`yaml\n${raw.replace(/\n$/, "")}\n\`\`\``;
+  return `### ${heading}\n${body}`;
+}
+
 function renderConditions(node: ExperimentNode, tree: TreeModel, snapshot: ProjectSnapshot): string {
   const base = conditionsBase(node, tree);
-  if (base.kind === "full") {
-    const raw = node.configRaw;
-    const body = raw === null ? "（config.yaml なし）" : `\`\`\`yaml\n${raw.replace(/\n$/, "")}\n\`\`\``;
-    return `### ${base.heading}\n${body}`;
-  }
+  if (base.kind === "full") return fullConfig(base.heading, node);
   return `### ${base.heading}\n${renderDiffBody(node, base.base, snapshot)}`;
 }
 
@@ -233,8 +234,18 @@ function renderIssue(node: ExperimentNode): string {
   ].join("\n");
 }
 
+/** 経路上の出発点は短く：見出し・作成日・なぜここから始めるか・出発時の条件（全文）だけ。 */
+function renderStart(node: ExperimentNode): string {
+  return [
+    `## ${node.id} 出発点：${node.meta.title}\n\n- 作成: ${dateOnly(node.meta.createdAt)}`,
+    `### なぜここから始めるか\n${bodyOrBlank(node.sections.question)}`,
+    fullConfig("条件（出発点）", node),
+  ].join("\n\n");
+}
+
 function renderNode(node: ExperimentNode, tree: TreeModel, snapshot: ProjectSnapshot): string {
   if (node.meta.type === "issue") return renderIssue(node);
+  if (node.meta.type === "start") return renderStart(node);
   return [
     renderHeader(node),
     `### 問い\n${bodyOrBlank(node.sections.question)}`,

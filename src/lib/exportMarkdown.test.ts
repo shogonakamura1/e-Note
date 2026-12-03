@@ -6,6 +6,7 @@ import {
   makeSampleSnapshot,
   makeSkip,
   makeSnapshot,
+  makeStartNode,
 } from "./testFixtures";
 
 const EXPORTED_AT = new Date(2026, 10, 13, 12, 34);
@@ -389,5 +390,70 @@ describe("buildExportMarkdown: 経路上の issue は短く出す", () => {
       { exportedAt: new Date(0) },
     );
     expect(dropped).toContain("- 状態: 見送り");
+  });
+});
+
+describe("buildExportMarkdown: 経路上の出発点", () => {
+  const start = makeStartNode({
+    id: "0005",
+    title: "新しいデータで測り直す",
+    meta: { createdAt: "2026-12-03T12:00:00+09:00" },
+    sections: { question: "データを v3 に替えたので、\nベースラインから測り直す。" },
+    config: { model: { name: "m" }, data: { dataset: "v3" } },
+    configRaw: "model:\n  name: m\ndata:\n  dataset: v3\n",
+  });
+  const first = makeNode({
+    id: "0006",
+    title: "まず素のまま",
+    parent: "0005",
+    meta: { status: "planned", createdAt: "2026-12-03T13:00:00+09:00", rationale: "v3 での基準を取る" },
+    sections: { question: "Q", prediction: "P" },
+    config: { model: { name: "m2" }, data: { dataset: "v3" } },
+  });
+
+  it("出発点は見出し・作成日・なぜここから始めるか・条件（全文）だけを短く出す", () => {
+    const md = buildExportMarkdown(makeSnapshot([start, first], { name: "demo" }), "0005", { exportedAt: EXPORTED_AT });
+    expect(md).toBe(
+      lines(
+        "# demo：新しいデータで測り直す までの判断過程",
+        "",
+        "書き出し: 2026-11-13 12:34 ／ 経路: 0005",
+        "",
+        "## 0005 出発点：新しいデータで測り直す",
+        "",
+        "- 作成: 2026-12-03",
+        "",
+        "### なぜここから始めるか",
+        "データを v3 に替えたので、",
+        "ベースラインから測り直す。",
+        "",
+        "### 条件（出発点）",
+        "```yaml",
+        "model:",
+        "  name: m",
+        "data:",
+        "  dataset: v3",
+        "```",
+      ),
+    );
+  });
+
+  it("予測・結果・ズレ・考察の欄は出さず、空の理由は（未記入）と明記する", () => {
+    const blank = makeStartNode({ id: "0005", title: "空", configRaw: null });
+    const md = buildExportMarkdown(makeSnapshot([blank]), "0005", { exportedAt: new Date(0) });
+    expect(md).toContain("### なぜここから始めるか\n（未記入）");
+    expect(md).toContain("### 条件（出発点）\n（config.yaml なし）");
+    expect(md).not.toContain("### 予測");
+    expect(md).not.toContain("### 結果");
+    expect(md).not.toContain("### 考察");
+    expect(md).not.toContain("なぜやったか");
+  });
+
+  it("出発点の下の実験の「条件」は、出発点の config.yaml との差分", () => {
+    const md = buildExportMarkdown(makeSnapshot([start, first]), "0006", { exportedAt: new Date(0) });
+    expect(md).toContain("経路: 0005 → 0006");
+    expect(md).toContain("### 条件（出発点 0005 との差分）");
+    expect(md).toContain("m → m2");
+    expect(md).not.toContain("比べる実験が無いため全文");
   });
 });

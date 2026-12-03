@@ -11,6 +11,7 @@ pub mod fsutil;
 pub mod model;
 pub mod ops;
 mod ops_create;
+mod ops_delete;
 pub mod recent;
 pub mod reconcile;
 pub mod scan;
@@ -41,6 +42,7 @@ macro_rules! invoke_handler {
             commands::update_node_meta,
             commands::save_config,
             commands::save_summary,
+            commands::delete_node,
             commands::generate_experiments_md,
             commands::export_markdown,
             commands::read_figure,

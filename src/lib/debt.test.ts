@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SKIP_TRIGGER_LABELS, hasActiveSkip, listDebtNodes, listPresentationReminders, missingReflection } from "./debt";
-import { makeNode, makeSkip } from "./testFixtures";
+import { makeNode, makeSkip, makeStartNode } from "./testFixtures";
 
 describe("hasActiveSkip", () => {
   it("is true for a skip that is not resolved", () => {
@@ -57,6 +57,12 @@ describe("listDebtNodes", () => {
     expect(listDebtNodes(input).map((n) => n.id)).toEqual(["0001", "0002"]);
     expect(input.map((n) => n.id)).toEqual(["0002", "0001"]);
   });
+
+  it("出発点は考察負債に入らない（ファイル上で skip が書かれていても）", () => {
+    const start = makeStartNode({ id: "0001", meta: { skip: makeSkip() } });
+    const experiment = makeNode({ id: "0002", parent: "0001", meta: { skip: makeSkip() } });
+    expect(listDebtNodes([start, experiment]).map((n) => n.id)).toEqual(["0002"]);
+  });
 });
 
 describe("listPresentationReminders", () => {
@@ -80,6 +86,11 @@ describe("listPresentationReminders", () => {
       makeNode({ id: "0003" }),
     ];
     expect(listPresentationReminders(nodes, ["0001", "0002", "0999"])).toEqual([]);
+  });
+
+  it("経路上の出発点は再通知しない（ズレ・考察の欄を持たない）", () => {
+    const nodes = [makeStartNode({ id: "0001" }), makeNode({ id: "0002", parent: "0001", sections: filled })];
+    expect(listPresentationReminders(nodes, ["0001", "0002"])).toEqual([]);
   });
 
   it("treats whitespace-only sections as empty and ignores skip state", () => {

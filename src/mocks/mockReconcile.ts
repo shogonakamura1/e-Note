@@ -24,8 +24,14 @@ export function isBlank(text: string): boolean {
   return text.trim() === "";
 }
 
+/** 実験だけが結果・予測ロック・ステータスの自動判定・ゲートを持つ。issue と出発点（start）は持たない。 */
+export function isExperiment(node: MockNode): boolean {
+  return node.meta.type === "experiment";
+}
+
+/** 実験の runs/ だけを読む。issue と出発点の runs/ は読まない（本物は警告を出す）。 */
 export function hasResults(node: MockNode): boolean {
-  if (node.meta.type === "issue") return false;
+  if (!isExperiment(node)) return false;
   return node.runs.some((r) => r.metrics !== null || r.error !== null);
 }
 
@@ -78,8 +84,8 @@ function statusStep(meta: NodeMeta, node: MockNode): NodeMeta {
 }
 
 export function reconcileNode(node: MockNode, now: string = nowRfc3339()): MockNode {
-  // 規則 1〜5 は experiment だけ
-  if (node.meta.type === "issue") return node;
+  // 規則 1〜5 は experiment だけ（issue・出発点の status はそのまま）
+  if (!isExperiment(node)) return node;
   const meta = statusStep(resolveSkipStep(lockStep(node.meta, node, now), node, now), node);
   return meta === node.meta ? node : { ...node, meta };
 }
@@ -94,7 +100,7 @@ export function predictionStateOf(node: MockNode): PredictionState {
 }
 
 export function gateOf(node: MockNode): GateState {
-  if (node.meta.type === "issue") return "clear";
+  if (!isExperiment(node)) return "clear";
   if (reviewedBoth(node.sections)) return "clear";
   if (hasActiveSkipMeta(node.meta) && node.meta.skip?.triggerType === "presentation") {
     return "deferred";
@@ -123,17 +129,38 @@ export function applyCloses(before: readonly MockNode[], after: readonly MockNod
   });
 }
 
-/** 新しい実験を作るときに考察を確かめる相手：作る実験の親が experiment ならその親、issue ならいちばん近い祖先の experiment。 */
-export function gateCarrier(nodes: readonly MockNode[], parentId: string | null): MockNode | null {
+/**
+ * parentId 自身から祖先へたどり、issue を飛ばして、最初に `accept` を満たすノード。
+ * 出発点（start）は木の始まりなので、そこで止まる。循環していても止まる。
+ */
+function walkFrom(
+  nodes: readonly MockNode[],
+  parentId: string | null,
+  accept: (node: MockNode) => boolean,
+): MockNode | null {
   const byId = new Map(nodes.map((n) => [n.meta.id, n]));
   let current = parentId;
   let guard = 0;
   while (current !== null && guard <= nodes.length) {
     const node = byId.get(current);
     if (!node) return null;
-    if (node.meta.type === "experiment") return node;
+    if (accept(node)) return node;
+    if (node.meta.type === "start") return null;
     current = node.meta.parent;
     guard += 1;
   }
   return null;
+}
+
+/**
+ * 新しい実験を作るときに考察を確かめる相手：作る実験の親が experiment ならその親、issue ならいちばん近い祖先の experiment。
+ * 出発点で止まる（出発点の下の最初の実験にはゲートが無い）。
+ */
+export function gateCarrier(nodes: readonly MockNode[], parentId: string | null): MockNode | null {
+  return walkFrom(nodes, parentId, isExperiment);
+}
+
+/** 新しい実験の config.yaml のコピー元：issue を飛ばして、いちばん近い experiment か出発点。 */
+export function configHolder(nodes: readonly MockNode[], parentId: string | null): MockNode | null {
+  return walkFrom(nodes, parentId, (node) => node.meta.type !== "issue");
 }
