@@ -297,7 +297,10 @@ fn build_node(
     } else {
         read_summary(root, dir, &id, issues)
     };
-    let has_results = runs.iter().any(|r| r.metrics.is_some());
+    // 結果＝数値（runs/ の metrics.json）か、文章（summary.md に中身がある）。数値で測らない実験は文章で結果を書く
+    let has_text_result =
+        meta.is_experiment() && summary.as_deref().is_some_and(|s| !s.trim().is_empty());
+    let has_results = runs.iter().any(|r| r.metrics.is_some()) || has_text_result;
     derive_states(ExperimentNode {
         id: id.clone(),
         dir_name: dir_name.to_string(),

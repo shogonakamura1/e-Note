@@ -10,7 +10,7 @@ e-Note が開く「研究プロジェクトフォルダ」の構成。アプリ�
     0001-baseline/
       node.md             # frontmatter + 人間が書く本文
       config.yaml         # 実験で実際に使った設定ファイルそのもの
-      summary.md          # 結果サマリ（AIが書いてよい）
+      summary.md          # 結果サマリ（AIが書いてよい）。数値で測らない実験は、ここに結果を文章で書く
       figures/            # 画像（png/jpg）
       runs/
         seed0/

@@ -29,10 +29,12 @@ export function isExperiment(node: MockNode): boolean {
   return node.meta.type === "experiment";
 }
 
-/** 実験の runs/ だけを読む。issue と出発点の runs/ は読まない（本物は警告を出す）。 */
+/**
+ * 実験の結果：runs/ の数値か、summary.md の文章（中身があるとき）。issue と出発点の runs/ は読まない（本物は警告を出す）。
+ */
 export function hasResults(node: MockNode): boolean {
   if (!isExperiment(node)) return false;
-  return node.runs.some((r) => r.metrics !== null || r.error !== null);
+  return node.runs.some((r) => r.metrics !== null || r.error !== null) || (node.summary ?? "").trim() !== "";
 }
 
 export function hasActiveSkipMeta(meta: NodeMeta): boolean {
