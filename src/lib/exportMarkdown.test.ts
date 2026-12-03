@@ -457,3 +457,110 @@ describe("buildExportMarkdown: 経路上の出発点", () => {
     expect(md).not.toContain("比べる実験が無いため全文");
   });
 });
+
+describe("buildExportMarkdown: 欄の並び・消した欄・種類", () => {
+  const base = makeNode({
+    id: "0001",
+    title: "基準",
+    config: { model: { name: "m" } },
+    configRaw: "model:\n  name: m\n",
+  });
+  const filled = {
+    question: "Q",
+    prediction: "P",
+    gap: "G",
+    discussion: "D",
+    conditions: "次のプロンプトを使った：\n抽出してください",
+  };
+  const make = (meta: Parameters<typeof makeNode>[0]["meta"], extra: Parameters<typeof makeNode>[0] = { id: "0002" }) =>
+    makeNode({
+      title: "対象",
+      parent: "0001",
+      sections: filled,
+      config: { model: { name: "m2" } },
+      configRaw: "model:\n  name: m2\n",
+      summary: "文章の結果",
+      runs: [makeRun("seed0", { acc: 0.5 })],
+      runNotes: "### 実行したもの\n- scripts/run.py",
+      ...extra,
+      meta: { rationale: "なぜ", ...meta },
+    });
+  /** 対象ノードの節だけ（親 0001 の節は除く）。 */
+  const exportOf = (node: ReturnType<typeof makeNode>) => {
+    const md = buildExportMarkdown(makeSnapshot([base, node]), node.id, { exportedAt: new Date(0) });
+    return md.slice(md.indexOf(`## ${node.id}`));
+  };
+  const headings = (md: string) => md.split("\n").filter((l) => l.startsWith("### "));
+
+  it("rows の順に欄を出す", () => {
+    const md = exportOf(make({ rows: ["rationale", "prediction", "question", "results", "conditions", "gap", "discussion"] }));
+    expect(headings(md)).toEqual(["### 予測", "### 問い", "### 結果", "### 条件（親 0001 との差分）", "### 予測とのズレ", "### 考察"]);
+  });
+
+  it("消した（隠した）欄・並びから外した欄は出さない", () => {
+    const md = exportOf(make({ hidden: ["question", "conditions"] }));
+    expect(headings(md)).toEqual(["### 予測", "### 結果", "### 予測とのズレ", "### 考察"]);
+    const removed = exportOf(make({ rows: ["prediction", "results", "gap", "discussion"] }));
+    expect(headings(removed)).toEqual(["### 予測", "### 結果", "### 予測とのズレ", "### 考察"]);
+  });
+
+  it("判断（rationale）を消すと「なぜやったか」の行を出さない", () => {
+    expect(exportOf(make({}))).toContain("- なぜやったか: なぜ");
+    expect(exportOf(make({ hidden: ["rationale"] }))).not.toContain("なぜやったか");
+    expect(exportOf(make({ rows: ["question", "prediction", "conditions", "results", "gap", "discussion"] }))).not.toContain("なぜやったか");
+  });
+
+  it("条件を文章にしたノードは「条件」の見出しで文章を出す（config の差分は出さない）", () => {
+    const md = exportOf(make({ kinds: { conditions: "text", results: "runs" } }));
+    expect(md).toContain("### 条件\n次のプロンプトを使った：\n抽出してください");
+    expect(md).not.toContain("との差分");
+    expect(md).not.toContain("m → m2");
+    const blank = exportOf(make({ kinds: { conditions: "text", results: "runs" } }, { id: "0002", sections: { ...filled, conditions: "" } }));
+    expect(blank).toContain("### 条件\n（未記入）");
+  });
+
+  it("結果を文章にしたノードは summary.md だけを出す（runs の表は出さない）", () => {
+    const md = exportOf(make({ kinds: { conditions: "config", results: "text" } }));
+    expect(md).toContain("### 結果\n文章の結果");
+    expect(md).not.toContain("| run |");
+    const blank = exportOf(make({ kinds: { conditions: "config", results: "text" } }, { id: "0002", summary: null }));
+    expect(blank).toContain("### 結果\n（結果なし）");
+  });
+
+  it("足した欄は「### ラベル」で中身を出し、空なら（未記入）。隠した足した欄は出さない", () => {
+    const rows = ["rationale", "question", "prediction", "使ったプロンプト", "conditions", "results", "gap", "discussion", "メモ", "隠したメモ"];
+    const md = exportOf(
+      make(
+        { rows, hidden: ["隠したメモ"] },
+        {
+          id: "0002",
+          sections: {
+            ...filled,
+            extra: [
+              { label: "使ったプロンプト", content: "抽出してください" },
+              { label: "メモ", content: "" },
+              { label: "隠したメモ", content: "見せない" },
+            ],
+          },
+        },
+      ),
+    );
+    expect(headings(md)).toEqual([
+      "### 問い",
+      "### 予測",
+      "### 使ったプロンプト",
+      "### 条件（親 0001 との差分）",
+      "### 結果",
+      "### 予測とのズレ",
+      "### 考察",
+      "### メモ",
+    ]);
+    expect(md).toContain("### 使ったプロンプト\n抽出してください");
+    expect(md).toContain("### メモ\n（未記入）");
+    expect(md).not.toContain("見せない");
+  });
+
+  it("実行の記録（run-notes.md）は書き出さない", () => {
+    expect(exportOf(make({}))).not.toContain("scripts/run.py");
+  });
+});

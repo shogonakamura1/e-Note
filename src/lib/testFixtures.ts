@@ -2,15 +2,17 @@
  * テスト用データの組み立てヘルパー。ロジック層・UI 層のテストで共有する。
  * 本番コードからは import しない。
  */
-import type {
-  ConfigTemplate,
-  ExperimentNode,
-  JsonValue,
-  NodeMeta,
-  NodeSections,
-  ProjectSnapshot,
-  RunData,
-  SkipInfo,
+import {
+  DEFAULT_KINDS,
+  DEFAULT_ROWS,
+  type ConfigTemplate,
+  type ExperimentNode,
+  type JsonValue,
+  type NodeMeta,
+  type NodeSections,
+  type ProjectSnapshot,
+  type RunData,
+  type SkipInfo,
 } from "./types";
 
 export interface NodeSpec {
@@ -24,18 +26,16 @@ export interface NodeSpec {
   configRaw?: string | null;
   configError?: string | null;
   summary?: string | null;
+  runNotes?: string | null;
   runs?: RunData[];
   figures?: string[];
   predictionState?: ExperimentNode["predictionState"];
   gate?: ExperimentNode["gate"];
 }
 
-const EMPTY_SECTIONS: NodeSections = {
-  question: "",
-  prediction: "",
-  gap: "",
-  discussion: "",
-};
+function emptySections(): NodeSections {
+  return { question: "", prediction: "", gap: "", discussion: "", conditions: "", extra: [] };
+}
 
 /** 少ない記述で ExperimentNode を作る。`parent` と `title` は meta への近道。 */
 export function makeNode(spec: NodeSpec): ExperimentNode {
@@ -57,17 +57,21 @@ export function makeNode(spec: NodeSpec): ExperimentNode {
     closedAt: null,
     closedBy: null,
     closeReason: null,
+    rows: [...DEFAULT_ROWS],
+    hidden: [],
+    kinds: { ...DEFAULT_KINDS },
     ...spec.meta,
   };
   return {
     id: spec.id,
     dirName: spec.dirName ?? `${spec.id}-node`,
     meta,
-    sections: { ...EMPTY_SECTIONS, ...spec.sections },
+    sections: { ...emptySections(), ...spec.sections },
     configRaw: spec.configRaw ?? null,
     config: spec.config ?? null,
     configError: spec.configError ?? null,
     summary: spec.summary ?? null,
+    runNotes: spec.runNotes ?? null,
     runs,
     figures: spec.figures ?? [],
     hasResults: runs.some((run) => run.metrics !== null),

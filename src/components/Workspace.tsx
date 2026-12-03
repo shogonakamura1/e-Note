@@ -6,6 +6,7 @@ import { Canvas } from "./canvas/Canvas";
 import { ClaudePanel } from "./claude/ClaudePanel";
 import { CreateFlowModal } from "./gate/CreateFlowModal";
 import { TopBar } from "./topbar/TopBar";
+import { useProjectSettingsLoader } from "../state/settingsStore";
 
 function EmptyProject() {
   const preparing = useCreateFlowStore((s) => s.preparing);
@@ -22,6 +23,7 @@ function EmptyProject() {
 }
 
 export function Workspace() {
+  useProjectSettingsLoader();
   const empty = useProjectStore((s) => (s.snapshot?.nodes.length ?? 0) === 0);
   const claudeOpen = useClaudeStore((s) => s.open);
   return (

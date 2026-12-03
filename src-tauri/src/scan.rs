@@ -8,7 +8,7 @@ use crate::model::{
     NodeType, PredictionState, ProjectIssue, ProjectSnapshot, RunData,
 };
 use crate::reconcile::derive_states;
-use crate::sections;
+use crate::sections::{self, HeadingSet};
 use crate::templates::EXPERIMENTS_MD;
 use crate::yaml_value::{scalar_to_string, yaml_to_json};
 use serde_norway::Value as Yaml;
@@ -20,10 +20,12 @@ pub const NODES_DIR: &str = "nodes";
 pub const NODE_MD: &str = "node.md";
 pub const CONFIG_YAML: &str = "config.yaml";
 pub const SUMMARY_MD: &str = "summary.md";
+/// Claude がまとめた「実行した内容」。experiment だけ。
+pub const RUN_NOTES_MD: &str = "run-notes.md";
 pub const TEMPLATE_YAML: &str = "config.template.yaml";
 pub const EXPERIMENTS_FILE: &str = "EXPERIMENTS.md";
 const IMAGE_EXTS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
-/// node.md / config.yaml / summary.md / metrics.json をこれより大きければ読まない。
+/// node.md / config.yaml / summary.md / run-notes.md / metrics.json をこれより大きければ読まない。
 pub const MAX_TEXT_BYTES: u64 = 5 * 1024 * 1024;
 
 /// サイズ上限つきでテキストを読む。無ければ Ok(None)、大きすぎる・読めないときは説明つきの Err。
@@ -240,15 +242,12 @@ fn read_node(
             ),
         ));
     }
-    let (sections, duplicated) = sections::parse(&body);
-    duplicated.iter().for_each(|k| {
+    let (sections, duplicated) = sections::parse(&body, &HeadingSet::for_meta(&meta));
+    duplicated.iter().for_each(|heading| {
         issues.push(ProjectIssue::warning(
             Some(&meta.id),
             &md_rel,
-            format!(
-                "見出し「{}」が 2 回以上あります。最初のものを使います",
-                k.heading()
-            ),
+            format!("見出し「{heading}」が 2 回以上あります。最初のものを使います"),
         ));
     });
     let node = build_node(root, dir, dir_name, meta, sections, issues);
@@ -271,7 +270,7 @@ fn read_node_md(md_path: &Path, md_rel: &str, issues: &mut Vec<ProjectIssue>) ->
     None
 }
 
-/// node.md 以外のファイル（config / summary / runs / figures）を読み、表示用の状態を計算する。
+/// node.md 以外のファイル（config / summary / run-notes / runs / figures）を読み、表示用の状態を計算する。
 fn build_node(
     root: &Path,
     dir: &Path,
@@ -295,7 +294,13 @@ fn build_node(
     let summary = if meta.is_start() {
         None
     } else {
-        read_summary(root, dir, &id, issues)
+        read_side_text(root, dir, &id, SUMMARY_MD, issues)
+    };
+    // 実行の記録は見せるだけ。結果が入ったかには数えない
+    let run_notes = if meta.is_experiment() {
+        read_side_text(root, dir, &id, RUN_NOTES_MD, issues)
+    } else {
+        None
     };
     // 結果＝数値（runs/ の metrics.json）か、文章（summary.md に中身がある）。数値で測らない実験は文章で結果を書く
     let has_text_result =
@@ -310,6 +315,7 @@ fn build_node(
         config: config.value,
         config_error: config.error,
         summary,
+        run_notes,
         runs,
         figures: read_figures(dir),
         has_results,
@@ -444,14 +450,16 @@ fn read_config(root: &Path, dir: &Path, id: &str, issues: &mut Vec<ProjectIssue>
     }
 }
 
-fn read_summary(
+/// ノードのフォルダ直下のテキスト（summary.md / run-notes.md）。無ければ None、読めなければ警告。
+fn read_side_text(
     root: &Path,
     dir: &Path,
     id: &str,
+    name: &str,
     issues: &mut Vec<ProjectIssue>,
 ) -> Option<String> {
-    let path = dir.join(SUMMARY_MD);
-    match read_text(&path, SUMMARY_MD) {
+    let path = dir.join(name);
+    match read_text(&path, name) {
         Ok(t) => t,
         Err(msg) => {
             issues.push(ProjectIssue::warning(Some(id), &rel_path(root, &path), msg));

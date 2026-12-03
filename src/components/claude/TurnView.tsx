@@ -16,6 +16,7 @@ const KIND_LABEL: Record<ClaudeTurn["mode"], string> = {
   ask: "質問",
   summary: "下書き：結果サマリ",
   config: "下書き：条件の変更案",
+  runNotes: "下書き：実行の記録",
 };
 
 function answerText(turn: ClaudeTurn): string {

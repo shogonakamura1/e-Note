@@ -119,6 +119,8 @@
 | `watcher.rs` | `notify` によるファイル監視とイベント送出 |
 | `app_menu.rs` | メニューと、保存を待ってから終了する段取り（3.6） |
 | `recent.rs` | 最近開いたプロジェクト（アプリ設定フォルダの `recent.json`） |
+| `project_settings.rs` | プロジェクトごとのアプリの設定（実験コードのフォルダ。アプリ設定フォルダの `project-settings.json`。機械ごとのパスなのでプロジェクトのファイルには書かない） |
+| `layout.rs` | 実験のページの欄の設定（rows / hidden / kinds）：既定・名前の規則・読むときの補い・変更の検証・frontmatter に書く値 |
 | `fsutil.rs` | 原子的書き込み、パス検証 |
 | `probe.rs` | 実機確認用のフック。**デバッグビルドのみ**（9 章） |
 
@@ -216,6 +218,8 @@ Tauri に依存しない部分（frontmatter / sections / scan / reconcile / ops
 | `save_config(root, nodeId, content)` | YAML として読めて、トップレベルがマッピングか空のときだけ保存。experiment と出発点 |
 | `save_summary(root, nodeId, content)` | `summary.md` を保存（無ければ作る） |
 | `delete_node(root, nodeId)` | ノードを消す（下記。2026-12-03） |
+| `save_run_notes(root, nodeId, content)` | `run-notes.md`（実行の記録）を保存。experiment だけ。hasResults には関係しない |
+| `get_project_settings(root)` / `pick_code_dir(root)` / `clear_code_dir(root)` | 実験コードのフォルダ（アプリの設定）。pick はフォルダを選ぶダイアログ（キャンセルなら今のまま） |
 | `generate_experiments_md(root, overwrite)` | テンプレートを書く。内容の違うファイルがあり overwrite=false なら `already_exists` |
 | `export_markdown(suggestedName, content)` | 保存ダイアログ（既定の場所はプロジェクトフォルダ）を出して書く。パスか null |
 | `read_figure(nodeId, fileName)` | data URL。ファイル名に区切り文字を許さない。拡張子は画像のみ。20MB まで |
@@ -262,6 +266,8 @@ Tauri に依存しない部分（frontmatter / sections / scan / reconcile / ops
 - `issueState`：issue のみ。`closed` なら `status: closed`、`closed_at = いま`、`closed_by: null`（手で閉じた）、
   `close_reason`。`open` なら `status: open`、`closed_at` / `closed_by` / `close_reason` を `null`。
 - 出発点は `title` だけ（ほかのフィールドが入っていれば `invalid_input`、何も書かない）。
+- `layout`（experiment のみ。2026-12-03）：rows / hidden / kinds をまとめて置き換える。prediction・gap・discussion を外す・隠すのは不可。
+  中身のある足した欄を並びから外すのは不可（隠す）。中身が空なら本文の見出し行も消す。既定と同じになったキーは frontmatter から消す。
 - 種別（experiment / issue / start）は変えられない。issue から実験を始めるときは、issue を残したまま子の実験を作る。
 
 **save_config / save_summary**：config.yaml は実験と出発点に書ける（issue は `invalid_input`）。summary.md は実験だけ。
@@ -315,13 +321,16 @@ Tauri に依存しない部分（frontmatter / sections / scan / reconcile / ops
 | タイトル・判断理由・問い・予測・予測とのズレ・考察・対照チェックの理由・スキップ理由 | 人 | 書かない。質問への答えも、問いかけと事実の指摘まで |
 | 条件（config.yaml） | Claude が下書き → 人が反映 | 判断理由に沿った変更案（できるだけ 1 キー） |
 | 結果サマリ（summary.md） | Claude が下書き → 人が保存 | runs/ と図・出力を読んで事実だけ。解釈と予測との比較は書かない |
-| 結果（runs/） | — | 対象外（実験コードの実行が要る。ターミナルの Claude Code に「実行のしかた」の頼み方で頼む） |
+| 結果（runs/） | — | 対象外（実験コードの実行が要る。ターミナルの Claude Code に頼む） |
+| 実行の記録（run-notes.md） | Claude が下書き → 人が保存 | 実験コードのフォルダ（`--add-dir`。読むだけ）とノードのファイルを読み、実行した内容を事実だけ（2026-12-03） |
 
 **守ること**
 - Claude に渡す道具は読むだけ：`--tools Read,Glob,Grep --permission-mode dontAsk`。
   書く・実行する道具は渡さない。ファイルに書くのはアプリで、書き先は summary.md と config.yaml だけ
   （既存の `save_summary` / `save_config`。人が保存を押したとき）。
-- 読める範囲はプロジェクトフォルダの中だけ（本物の CLI で確かめた。`tests/claude_runner.rs` の `--ignored` のテスト）：
+- 読める範囲はプロジェクトフォルダの中だけ。例外は「実行の記録」で、そのプロジェクトに設定した実験コードのフォルダだけを
+  `--add-dir` で足す（`extraDirs`。設定したフォルダと一致しなければ `invalid_input`。2026-12-03）。
+  （本物の CLI で確かめた。`tests/claude_runner.rs` の `--ignored` のテスト）：
   - `--allowedTools Read,...` は付けない。パスの指定が無い許可は、プロジェクトの外（/etc/hosts など）まで読めてしまう。
     付けなければ、作業フォルダの中は読めて、外と、外を指すシンボリックリンクは `dontAsk` で拒否される
   - `--setting-sources ""`：ユーザー・プロジェクトの設定ファイルを読まない。プロジェクトの `.claude/settings.json` の許可
@@ -409,13 +418,7 @@ stats.ts の比較相手との差（2026-11-30 追加。表示の目安で、ゲ
 
 どれも表示だけ。ゲート・ステータス・予測ロックの判定には使わない（判定はバックエンド）。
 
-- `writingCheck.ts`：`checkWriting(section, text, { metricNames })`。人間が書く欄に、書いてほしい要素が含まれていそうかを言葉の手がかりで見る。
-  予測は「どの指標が／どちら向きに／どのくらい／なぜそう思うか」、予測とのズレは「当たり／外れ／部分的・予測と実際の数字」、
-  考察は「なぜそうなったか・次に何を確かめるか」。問いは見ない。空欄には何も返さない。
-  理由の「から」は用言の終わり（る・い・た・だ）に続くものだけ数える（「0.7から」を理由と取らない）。
-- `runGuide.ts`：`buildRunGuide` で、結果がまだの実験に出す「実行のしかた」の文面を作る。パスはプロジェクトの絶対パス。
-  seed は config の `run.seeds`（シェルとフォルダ名に安全なものだけ。無ければ 0 1 2）。
-  指標名は比較相手の指標 → プロジェクトの指標 → config の `eval.metric` → `score` の順。
+- 書き方の目安（`writingCheck.ts`）・書き方の例・実行のしかた（`runGuide.ts`）は 2026-12-03 に外した（画面が見づらくなるため。ユーザーの判断）。
 - `todo.ts`：`listTodos`。手が止まっている実験を 3 つに分ける。考察待ち（結果あり・ズレか考察が空・有効な skip なし）、
   予測待ち（結果なし・予測が空）、実行中（結果なし・status が running・予測あり）。issue と考察負債のノードは入れない。
 
@@ -614,20 +617,29 @@ stats.ts の比較相手との差（2026-11-30 追加。表示の目安で、ゲ
     「この実験が考察済みになったら #0006 を閉じる」のチェック（`closes`、変えられる）。
 
 **研究を始めたばかりの人への手がかり**（2026-11-30 追加。表示だけで、止めない。朱は使わない）
-- 問い・予測・予測とのズレ・考察の欄の下に、開いて読める「書き方の例」と `checkWriting` の「目安」（✓／・）。
-  「書き方の例」を行の先頭に置き、開け閉めしても・目安が出ても位置が動かないようにする（開くと例は下に広がり、目安はその下に回る）。
-  以前は目安の右にあり、開くと次の行の左へ移っていた。
-  書き方の例は、何を書く欄か（短く 1 文）・入れたいこと・良い例・弱い例。欄に薄い字の案内（placeholder）は置かない（目安と例に任せる）。目安は打っている途中の下書きで更新する。
-  予測がロック済み（locked / tampered）なら出さない（書き直せないため）。
-- 結果がまだの実験の「結果」の行に「実行のしかた」（開け閉めできる）：seed ごとのコマンド例、Python の雛形
-  （config.yaml を読み、metrics.json を書く）、Claude Code への頼み方。それぞれ「コピー」付き。
-  プロジェクトにまだ結果が 1 つも無いときだけ開いた状態で出す。EXPERIMENTS.md が無ければ先に生成するよう添える。
+- 書き方の例・目安・実行のしかたは 2026-12-03 に外した（画面が見づらくなるため）。実行した内容は「実行の記録」（6.5 の欄の設定の下）で残す。
 - runs の表：比較相手（いちばん近い祖先の実験）に結果があれば、平均の行の下に「<id> との差」の行。
   差が seed のばらつき以下なら、その欄に「ばらつき内」。表の下に注意：run が 3 未満、差がばらつき以下。
 - 結果の図（2026-11-30 追加）：runs の表の下に、指標ごとの帯の図。点＝run、縦線＝平均、横線＝± std。
   比較相手の行は灰色（`--chart-base`）、このノードはインク（`--chart-self`）。行の名前（「0001（比較）」「0002（この実験）」）を
   書くので色だけに頼らない。目盛りの数字・行の名前は文字の色で、データの色では塗らない。点にはツールチップ（run 名と値）。
   図は表の補助（同じ値は表にある）。
+
+**欄の設定**（2026-12-03）：実験のページの欄は、ノードの `rows`（並び）・`hidden`（消した欄）・`kinds`（種類）に従う。
+- 既定は 判断・問い・予測・条件・結果・予測とのズレ・考察。欄の名前の下に、触れたとき（hover / フォーカス）だけ操作が出る：
+  条件と結果の「種類」、「消す」、「下に欄を足す」。予測・予測とのズレ・考察は消せない（ブレーキに使う）。
+- 種類：条件は「条件の差分」（config.yaml）か「テキスト」（`## 条件`。例：Claude に投げたプロンプト）。
+  結果は「数値の結果」（runs/ の表と図＋summary.md）か「テキスト」（summary.md だけ）。種類を変えても、もう片方のデータは消さない。
+- 「消す」は隠すだけ（中身は残る）。ページの最後に「消した欄」として並び、押すと戻す。中身が空の足した欄は並びから取り除く。
+- 足した欄は文章だけ（`## <名前>`）。名前は 30 文字まで、決まった欄と同じ名前・重複は不可。
+- 子の実験は、比較相手のノードの欄の設定を引き継ぐ（足した欄は名前だけ）。
+- 結果の境界線は結果の欄の上（結果の欄を消していれば予測とのズレの上）。
+- 閉じたカードも設定に従う：消した問い・条件は出さない。条件・結果をテキストにした実験は、その先頭を出す。
+
+**実行の記録**（2026-12-03）：Claude のパネルの「実行の記録をまとめる」で、実験コードのフォルダ（プロジェクトのメニューで 1 か所選ぶ。
+機械ごとの設定で、プロジェクトのファイルには書かない）とノードのファイルを Claude に読ませ、実行した内容（使ったスクリプト・
+コマンドや入力・出力の場所）を事実だけまとめてもらう。フォルダが未設定なら、先に選ぶダイアログを出す。
+人が「run-notes.md に保存」を押すと書く。結果の欄のいちばん下に「実行の記録（Claude がまとめた）」として畳んで出す（副次的なもの）。
 
 **削除**（2026-12-03）：実験・issue・出発点の見出しに「削除」。押すと確認のモーダル（ブレーキの色）で、「nodes/<dir> をゴミ箱に移します」「<子> は <親> の下につなぎ直します（親が無ければ、親のないノードになります）」「結果（run N 件）も一緒に移ります」を見せてから消す。未保存の入力は先に保存しきる。消したノードを開いていたら閉じる。
 
@@ -774,8 +786,8 @@ issue を書いてから実験を作る経路でもブレーキが効くよう�
 | 層 | 道具 | 対象 |
 |---|---|---|
 | Rust | `cargo test` | frontmatter / sections の差し替え、スキャン、reconcile、ops（サンプルのコピーに対して）、Claude の引数と出力の読み替え、偽の CLI での起動・失敗・中止（`tests/claude_runner.rs`）。本物の CLI での確認は `cargo test --test claude_runner -- --ignored`（サブスクの枠を少し使う） |
-| lib | `vitest` | configDiff / tree / stats / slug / debt / exportMarkdown / writingCheck / runGuide / todo / resultChart |
-| 画面 | Playwright（Chrome、モック） | 開く → ゲート → スキップ → 子作成、対照チェック、予測ロック、考察済みへの昇格、config 編集、IME、書き方の目安、実行のしかた、やること、ばらつきの注意 |
+| lib | `vitest` | configDiff / tree / stats / slug / debt / exportMarkdown / todo / resultChart / claudePrompts |
+| 画面 | Playwright（Chrome、モック） | 開く → ゲート → スキップ → 子作成、対照チェック、予測ロック、考察済みへの昇格、config 編集、IME、欄の設定（消す・戻す・足す・種類）、実行の記録、やること、ばらつきの注意 |
 | 実機 | `scripts/probe/run.py`（デバッグビルド） | 実際の WKWebView・IPC・ファイル書き込み・ファイル監視・CSP を通した同じ流れ（`main`）、入力直後の ⌘Q／赤ボタンで保存されること（`exit-quit` / `exit-close`）、未保存の編集があるときの終了確認（`exit-unsaved`）、ネイティブダイアログを出しても固まらないこと（`dialogs`）。最後にディスク上のファイルも確かめる |
 
 - テストは実装より先に書く。名前は振る舞いを書く。

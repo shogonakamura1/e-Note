@@ -3,6 +3,7 @@
  * diff・対照チェック・必須キーの判定は src/lib/configDiff の結果をそのまま使う。
  */
 import { useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import { findMissingRequired, flattenConfig, formatConfigValue, type ConfigDiffResult } from "../../lib/configDiff";
 import type { ExperimentNode, ProjectSnapshot } from "../../lib/types";
 import { OrphanNotes } from "../node-page/OrphanNotes";
@@ -21,6 +22,8 @@ export interface ConfigRowProps {
   template: ProjectSnapshot["template"];
   onSaveConfig: (content: string) => Promise<void>;
   onSaveReason: (value: string) => Promise<void>;
+  /** 欄の操作（PageRow の tools）。 */
+  tools?: ReactNode;
 }
 
 interface DiffViewProps {
@@ -101,7 +104,7 @@ function ConfigSlip({ node, base, diff }: ConfigSlipProps) {
   return <Listing node={node} />;
 }
 
-export function ConfigRow({ node, base, viaIssue, diff, template, onSaveConfig, onSaveReason }: ConfigRowProps) {
+export function ConfigRow({ node, base, viaIssue, diff, template, onSaveConfig, onSaveReason, tools }: ConfigRowProps) {
   const [editing, setEditing] = useState(false);
   const missing = useMemo(() => findMissingRequired(node.config, template), [node.config, template]);
 
@@ -114,7 +117,7 @@ export function ConfigRow({ node, base, viaIssue, diff, template, onSaveConfig, 
           : `config.yaml　親 ${base.id} との差分`
       : "config.yaml";
   return (
-    <PageRow label="条件" voice="slip" note={diff ? `変更 ${diff.countedChangeCount} キー` : null}>
+    <PageRow label="条件" voice="slip" note={diff ? `変更 ${diff.countedChangeCount} キー` : null} tools={tools}>
       {diff?.needsControlReason ? (
         <ControlCheckBand diff={diff} reason={node.meta.diffOverrideReason} onSave={onSaveReason} />
       ) : null}

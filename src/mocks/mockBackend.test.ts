@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import type { BackendError, CreateNodeInput, ProjectSnapshot } from "../lib/types";
+import { DEFAULT_KINDS, DEFAULT_ROWS, type BackendError, type CreateNodeInput, type ProjectSnapshot } from "../lib/types";
 import { ROOT_CONFIG_SKELETON, SAMPLE_ROOT, parseNodeMd } from "./fixtures";
 import { FRESH_ROOT, createMockBackend } from "./mockBackend";
 import { parseMiniYaml } from "./miniYaml";
@@ -320,7 +320,16 @@ describe("モックの出発点（start）の作成", () => {
     const { snapshot, startId } = await withStart({ rationale: "無視される", closes: true });
     const start = node(snapshot, startId);
     expect(start.meta).toMatchObject({ type: "start", status: "start", parent: null, rationale: null, closes: false, skip: null });
-    expect(start.sections).toEqual({ question: "データを v3 に替えたので、\nベースラインから測り直す。", prediction: "", gap: "", discussion: "" });
+    expect(start.sections).toEqual({
+      question: "データを v3 に替えたので、\nベースラインから測り直す。",
+      prediction: "",
+      gap: "",
+      discussion: "",
+      conditions: "",
+      extra: [],
+    });
+    expect(start.meta).toMatchObject({ rows: [...DEFAULT_ROWS], hidden: [], kinds: DEFAULT_KINDS });
+    expect(start.runNotes).toBeNull();
     expect(start.configRaw).toBe(ROOT_CONFIG_SKELETON);
   });
 

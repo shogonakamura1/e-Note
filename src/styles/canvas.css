@@ -780,3 +780,18 @@
     transition: none;
   }
 }
+
+/* 条件・結果を文章で書いた実験：先頭の数行だけ */
+.closed-card__conditions--text,
+.closed-card__text-result {
+  display: -webkit-box;
+  overflow: hidden;
+  white-space: pre-line;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.closed-card__text-result {
+  color: var(--type);
+  font-size: var(--text-xs);
+}

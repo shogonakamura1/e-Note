@@ -922,3 +922,120 @@
 .node-header__delete:hover:not(:disabled) {
   color: var(--shu-deep);
 }
+
+/* ---- 欄の操作（触れたときだけ見える） ---- */
+.page-row__tools {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 6px;
+  opacity: 0;
+  transition: opacity var(--duration-fast) ease;
+}
+
+.page-row:hover .page-row__tools,
+.page-row:focus-within .page-row__tools,
+.page-row__tools:has(.is-active) {
+  opacity: 1;
+}
+
+.row-tools {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.row-tools__btn,
+.row-tools__kind {
+  padding: 1px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-faint);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  cursor: pointer;
+}
+
+.row-tools__btn:hover,
+.row-tools__kind:hover {
+  border-color: var(--paper-rule);
+  color: var(--ink);
+}
+
+.row-tools__btn.is-primary {
+  border-color: var(--paper-rule);
+  color: var(--ink);
+}
+
+.row-tools__add {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+}
+
+.row-tools__input {
+  min-height: 26px;
+  font-size: var(--text-xs);
+}
+
+.row-tools__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.row-tools__error {
+  margin: 0;
+  text-align: left;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-row__tools {
+    transition: none;
+  }
+}
+
+/* ---- 消した欄（押すと戻す） ---- */
+.hidden-rows {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  margin: 4px 0 12px calc(var(--label-column) + 28px);
+  color: var(--ink-faint);
+  font-size: var(--text-xs);
+}
+
+.hidden-rows__item {
+  padding: 1px 8px;
+  border: 1px dashed var(--paper-rule);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.hidden-rows__item:hover {
+  border-style: solid;
+  color: var(--ink);
+}
+
+/* ---- 実行の記録（Claude がまとめた。副次的なので畳んでおく） ---- */
+.run-notes {
+  margin-top: 10px;
+  border-top: 1px dotted var(--paper-rule);
+}
+
+.run-notes__summary {
+  padding: 8px 0 4px;
+  color: var(--type-muted);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.run-notes__body {
+  padding: 4px 0 8px;
+  font-size: var(--text-sm);
+}

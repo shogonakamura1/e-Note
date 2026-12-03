@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askPrompt, configPrompt, summaryPrompt } from "./claudePrompts";
+import { askPrompt, configPrompt, runNotesPrompt, summaryPrompt } from "./claudePrompts";
 import { makeNode, makeRun } from "./testFixtures";
 
 const parent = makeNode({ id: "0001", dirName: "0001-baseline", title: "ベースライン", runs: [makeRun("seed0", { acc: 0.5 })] });
@@ -60,5 +60,41 @@ describe("askPrompt", () => {
 
   it("is just the question when no card is open", () => {
     expect(askPrompt("  全体の流れは？ ", null)).toBe("全体の流れは？");
+  });
+});
+
+describe("runNotesPrompt", () => {
+  const prompt = runNotesPrompt(node, "/Users/demo/research/llm-prompt-study-code");
+
+  it("points at the code folder and this node's files", () => {
+    expect(prompt).toContain("/Users/demo/research/llm-prompt-study-code");
+    expect(prompt).toContain("nodes/0002-list-format/config.yaml");
+    expect(prompt).toContain("nodes/0002-list-format/runs/");
+    expect(prompt).toContain("nodes/0002-list-format/summary.md");
+  });
+
+  it("asks for facts about what was run: scripts and functions, commands and inputs, where outputs are", () => {
+    expect(prompt).toContain("事実だけ");
+    expect(prompt).toContain("スクリプト");
+    expect(prompt).toContain("関数");
+    expect(prompt).toContain("コマンド");
+    expect(prompt).toContain("入力");
+    expect(prompt).toContain("出力の場所");
+  });
+
+  it("says to write 分からない instead of guessing, and keeps interpretation for the human", () => {
+    expect(prompt).toContain("分からないことは「分からない」");
+    expect(prompt).toMatch(/書かないこと：.*解釈/);
+  });
+
+  it("asks for a short Markdown body whose headings start at ###", () => {
+    expect(prompt).toContain("run-notes.md");
+    expect(prompt).toContain("###");
+    expect(prompt).toContain("短く");
+    expect(prompt).toContain("前置き");
+  });
+
+  it("does not ask to quote the human's fields", () => {
+    expect(prompt).not.toContain("出力形式だけ変えて切り分ける");
   });
 });

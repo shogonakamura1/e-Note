@@ -17,6 +17,7 @@ import type {
   CreateNodeInput,
   CreateNodeResult,
   NodeMetaPatch,
+  ProjectSettings,
   ProjectSnapshot,
   RecentProject,
   SectionKey,
@@ -45,16 +46,19 @@ export interface Backend {
    */
   createNode(root: string, input: CreateNodeInput): Promise<CreateNodeResult>;
   /** 予測がロックされているときは `prediction_locked` で失敗する。 */
+  /** section は決まった欄のキー（SectionKey）か、足した欄のラベル（rows にあるもの。無ければ invalid_input）。 */
   saveSection(
     root: string,
     nodeId: string,
-    section: SectionKey,
+    section: SectionKey | (string & {}),
     content: string,
   ): Promise<ProjectSnapshot>;
   updateNodeMeta(root: string, nodeId: string, patch: NodeMetaPatch): Promise<ProjectSnapshot>;
   /** YAML として読めない内容は `parse` で失敗し、ファイルは変わらない。 */
   saveConfig(root: string, nodeId: string, content: string): Promise<ProjectSnapshot>;
   saveSummary(root: string, nodeId: string, content: string): Promise<ProjectSnapshot>;
+  /** run-notes.md（Claude がまとめた実行の記録）を保存。experiment だけ。 */
+  saveRunNotes(root: string, nodeId: string, content: string): Promise<ProjectSnapshot>;
   /**
    * ノードを消す（フォルダはゴミ箱へ。完全には消さない）。子は消したノードの親につなぎ直す（親が無ければ親なし）。
    * issue が issue・出発点の下に入ることになるなら `invalid_input` で何もしない。issue から外れた実験の closes は false にする。
@@ -70,6 +74,12 @@ export interface Backend {
   readFigure(nodeId: string, fileName: string): Promise<string>;
   /** Finder でノードのフォルダを開く。null ならプロジェクトフォルダ。 */
   revealInFinder(nodeId: string | null): Promise<void>;
+
+  /** アプリの設定（機械ごと。プロジェクトのパスごとに保存）。 */
+  getProjectSettings(root: string): Promise<ProjectSettings>;
+  /** 実験コードのフォルダを選ぶダイアログ。キャンセルなら今のまま返す。 */
+  pickCodeDir(root: string): Promise<ProjectSettings>;
+  clearCodeDir(root: string): Promise<ProjectSettings>;
 
   /** 外部（Claude Code やエディタ）の変更で状態が変わったら呼ばれる。戻り値で購読解除。 */
   onProjectChanged(
@@ -113,6 +123,7 @@ const tauriBackend: Backend = {
   updateNodeMeta: (root, nodeId, patch) => invoke("update_node_meta", { root, nodeId, patch }),
   saveConfig: (root, nodeId, content) => invoke("save_config", { root, nodeId, content }),
   saveSummary: (root, nodeId, content) => invoke("save_summary", { root, nodeId, content }),
+  saveRunNotes: (root, nodeId, content) => invoke("save_run_notes", { root, nodeId, content }),
   deleteNode: (root, nodeId) => invoke("delete_node", { root, nodeId }),
 
   generateExperimentsMd: (root, overwrite) =>
@@ -122,6 +133,9 @@ const tauriBackend: Backend = {
 
   readFigure: (nodeId, fileName) => invoke("read_figure", { nodeId, fileName }),
   revealInFinder: (nodeId) => invoke("reveal_in_finder", { nodeId }),
+  getProjectSettings: (root) => invoke("get_project_settings", { root }),
+  pickCodeDir: (root) => invoke("pick_code_dir", { root }),
+  clearCodeDir: (root) => invoke("clear_code_dir", { root }),
 
   onProjectChanged: async (handler) => {
     const unlisten = await listen<ProjectSnapshot>(PROJECT_CHANGED_EVENT, (event) =>
@@ -188,6 +202,8 @@ export const api: Backend = {
     loadBackend().then((b) => b.saveConfig(root, nodeId, content)),
   saveSummary: (root, nodeId, content) =>
     loadBackend().then((b) => b.saveSummary(root, nodeId, content)),
+  saveRunNotes: (root, nodeId, content) =>
+    loadBackend().then((b) => b.saveRunNotes(root, nodeId, content)),
   deleteNode: (root, nodeId) => loadBackend().then((b) => b.deleteNode(root, nodeId)),
 
   generateExperimentsMd: (root, overwrite) =>
@@ -197,6 +213,9 @@ export const api: Backend = {
 
   readFigure: (nodeId, fileName) => loadBackend().then((b) => b.readFigure(nodeId, fileName)),
   revealInFinder: (nodeId) => loadBackend().then((b) => b.revealInFinder(nodeId)),
+  getProjectSettings: (root) => loadBackend().then((b) => b.getProjectSettings(root)),
+  pickCodeDir: (root) => loadBackend().then((b) => b.pickCodeDir(root)),
+  clearCodeDir: (root) => loadBackend().then((b) => b.clearCodeDir(root)),
 
   onProjectChanged: (handler) => loadBackend().then((b) => b.onProjectChanged(handler)),
   onExitRequested: (handler) => loadBackend().then((b) => b.onExitRequested(handler)),

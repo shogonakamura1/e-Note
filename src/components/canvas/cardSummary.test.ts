@@ -158,3 +158,25 @@ describe("buildCardSummary: 出発点", () => {
     expect(buildCardSummary(makeNode({ id: "0001", config: parentConfig }), null, template).start).toBeNull();
   });
 });
+
+describe("buildCardSummary: 欄の設定", () => {
+  it("条件を消した実験は条件を出さず、問いを消せば問いも出さない", () => {
+    const node = makeNode({ id: "0002", config: parentConfig, sections: { question: "問い" }, meta: { hidden: ["conditions", "question"] } });
+    const s = buildCardSummary(node, null, template);
+    expect(s.conditions.mode).toBe("none");
+    expect(s.question).toBe("");
+  });
+
+  it("条件と結果を文章で書く実験は、その先頭を出す", () => {
+    const node = makeNode({
+      id: "0002",
+      sections: { conditions: "\n正解データを部品に分けて\n表にして\n3 行目" },
+      summary: "部品は 3 つ\n詳しくは…",
+      meta: { kinds: { conditions: "text", results: "text" } },
+    });
+    const s = buildCardSummary(node, null, template);
+    expect(s.conditions).toMatchObject({ mode: "text", text: "正解データを部品に分けて\n表にして" });
+    expect(s.result).toBeNull();
+    expect(s.textResult).toBe("部品は 3 つ");
+  });
+});

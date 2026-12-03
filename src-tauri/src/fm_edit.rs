@@ -67,7 +67,7 @@ fn apply_one(text: &str, key: &str, value: &FmValue) -> Result<String, EditError
     })?;
     frontmatter::parse_meta(&new_yaml, "0000", "node")
         .map_err(|e| EditError::new(Some(key), format!("差し替えると読めません（{e}）")))?;
-    if new_map.get(key) != Some(&expected) {
+    if new_map.get(key) != expected.as_ref() {
         return Err(EditError::new(
             Some(key),
             "差し替えた値を読み戻すと意図した値になりません",
@@ -86,8 +86,8 @@ fn parse_map(yaml: &str) -> Result<Mapping, String> {
     }
 }
 
-/// 書いたあとに読み戻したとき `key` が持つべき値。
-fn expected_value(key: &str, value: &FmValue, old: &Mapping) -> Result<Yaml, EditError> {
+/// 書いたあとに読み戻したとき `key` が持つべき値（取り除くなら None）。
+fn expected_value(key: &str, value: &FmValue, old: &Mapping) -> Result<Option<Yaml>, EditError> {
     let parse_entry = |doc: String| -> Result<Yaml, EditError> {
         parse_map(&doc)
             .ok()
@@ -95,8 +95,9 @@ fn expected_value(key: &str, value: &FmValue, old: &Mapping) -> Result<Yaml, Edi
             .ok_or_else(|| EditError::new(Some(key), "書き込む値を組み立てられません"))
     };
     match value {
-        FmValue::Inline(v) => parse_entry(format!("{key}: {v}\n")),
-        FmValue::Block(lines) => parse_entry(format!("{key}:\n{}\n", lines.join("\n"))),
+        FmValue::Remove => Ok(None),
+        FmValue::Inline(v) => parse_entry(format!("{key}: {v}\n")).map(Some),
+        FmValue::Block(lines) => parse_entry(format!("{key}:\n{}\n", lines.join("\n"))).map(Some),
         FmValue::Append { line, .. } => {
             let Some(Yaml::Mapping(current)) = old.get(key) else {
                 return Err(EditError::new(
@@ -110,7 +111,7 @@ fn expected_value(key: &str, value: &FmValue, old: &Mapping) -> Result<Yaml, Edi
             addition.into_iter().for_each(|(k, v)| {
                 merged.insert(k, v);
             });
-            Ok(Yaml::Mapping(merged))
+            Ok(Some(Yaml::Mapping(merged)))
         }
     }
 }
@@ -193,6 +194,18 @@ mod tests {
             "id: \"0001\"\nskip:\n  reason: r\n# メモ\n  trigger: { type: next_child }\n  created_at: x\n",
         );
         assert_refused(&text, "skip", plain_value("null"));
+    }
+
+    #[test]
+    fn remove_is_verified_and_keeps_other_keys() {
+        let text = doc("id: \"0001\"\nhidden: [question]\nstatus: done\n");
+        let out = apply_verified(&text, &[("hidden", FmValue::Remove)]).unwrap();
+        assert_eq!(out, doc("id: \"0001\"\nstatus: done\n"));
+        // 0 桁目で続くクォート文字列の途中で切れるなら書かない
+        let broken = doc("id: \"0001\"\nhidden: [\"a\n b\"]\nstatus: done\n");
+        assert!(apply_verified(&broken, &[("hidden", FmValue::Remove)]).is_ok());
+        let split = doc("id: \"0001\"\nrows: \"a\nb\"\nstatus: done\n");
+        assert_refused(&split, "rows", FmValue::Remove);
     }
 
     #[test]
