@@ -1,10 +1,15 @@
 # e-Note
 
-LLM の実験を、判断の過程ごと残すための macOS のデスクトップアプリです。
-実験 1 つが木の 1 ノードになり、問い・予測・条件・結果・予測とのズレ・考察を 1 ページに書きます。
+**人のペースで進める、AI for Science の実験ノート。**
 
-A macOS desktop app for keeping a notebook of LLM experiments: one experiment per node in a tree,
-with the question, prediction, config diff, results, and reflection on a single page. The UI is in Japanese.
+考えるのは人、それ以外の手間は AI。問い・予測・考察は自分で書き、実験の実行や結果のまとめは Claude Code に任せます。
+出てきた結果と条件の差分は、ひと目で読めるように並べます。LLM の実験向けの macOS アプリです。
+
+![予測を書く → 結果が入ると予測に日付印が押される → 考察が空のまま次へ進もうとすると止まる](docs/images/demo.gif)
+
+AI for Science at a human pace: you do the thinking (question, prediction, reflection), AI does the rest
+(running experiments, drafting summaries), and e-Note lays out results and config diffs so they are easy to read.
+A macOS app for LLM experiments. The UI is in Japanese.
 
 ## できること
 
@@ -51,7 +56,7 @@ npm run e2e                                                # Playwright（Chrome
 (cd src-tauri && cargo clippy --all-targets -- -D warnings)
 ```
 
-Issue や Pull Request を歓迎します。
+Issue や Pull Request を歓迎します。進め方と設計の約束は [CONTRIBUTING.md](CONTRIBUTING.md) にあります。
 
 ## ライセンス
 
