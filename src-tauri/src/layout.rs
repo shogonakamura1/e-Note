@@ -27,6 +27,13 @@ pub const FIXED_ROWS: [&str; 3] = ["prediction", "gap", "discussion"];
 
 const MAX_LABEL_CHARS: usize = 30;
 
+/// 引き継ぐ欄の設定が無い新しい実験の種類（欄は空で、画面の＋から選ぶ）。node.md には明示して書く。
+/// `kinds` の無い node.md の既定（config / runs）とは別。
+pub const NEW_NODE_KINDS: RowKinds = RowKinds {
+    conditions: ConditionsKind::Unset,
+    results: ResultsKind::Unset,
+};
+
 /// 欄の並び・消した欄・種類。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layout {
@@ -46,6 +53,14 @@ impl Default for Layout {
 }
 
 impl Layout {
+    /// 引き継ぐ相手のいない新しい実験：並びは既定、種類は「まだ選んでいない」。
+    pub fn for_new_node() -> Self {
+        Self {
+            kinds: NEW_NODE_KINDS,
+            ..Self::default()
+        }
+    }
+
     pub fn of(meta: &NodeMeta) -> Self {
         Self {
             rows: meta.rows.clone(),
@@ -213,13 +228,13 @@ fn read_kinds(map: &Mapping, warnings: &mut Vec<String>) -> RowKinds {
             "conditions" => match ConditionsKind::parse(value.trim()) {
                 Some(c) => out.conditions = c,
                 None => warnings.push(format!(
-                    "kinds.conditions「{value}」は config / text のどちらかです。config として扱います"
+                    "kinds.conditions「{value}」は none / config / text のどれかです。config として扱います"
                 )),
             },
             "results" => match ResultsKind::parse(value.trim()) {
                 Some(r) => out.results = r,
                 None => warnings.push(format!(
-                    "kinds.results「{value}」は runs / text のどちらかです。runs として扱います"
+                    "kinds.results「{value}」は none / runs / text のどれかです。runs として扱います"
                 )),
             },
             _ => warnings.push(format!("kinds の「{key}」は不明なので無視します")),
@@ -276,9 +291,9 @@ pub fn validate(input: &NodeLayoutInput) -> AppResult<Layout> {
     }
     let kinds = RowKinds {
         conditions: ConditionsKind::parse(&input.kinds.conditions)
-            .ok_or_else(|| AppError::invalid("条件の種類は config か text です。"))?,
+            .ok_or_else(|| AppError::invalid("条件の種類は none・config・text のどれかです。"))?,
         results: ResultsKind::parse(&input.kinds.results)
-            .ok_or_else(|| AppError::invalid("結果の種類は runs か text です。"))?,
+            .ok_or_else(|| AppError::invalid("結果の種類は none・runs・text のどれかです。"))?,
     };
     Ok(Layout {
         rows,
@@ -454,6 +469,29 @@ mod tests {
         let (back, warnings) = read_yaml(&doc);
         assert_eq!(back, after, "{doc}");
         assert!(warnings.is_empty(), "{warnings:?}");
+    }
+
+    #[test]
+    fn none_is_read_validated_and_written_explicitly() {
+        let (layout, warnings) = read_yaml("kinds: { conditions: none, results: none }\n");
+        assert_eq!(layout.kinds, NEW_NODE_KINDS);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let fresh = Layout::for_new_node();
+        assert_eq!(fresh.rows, default_rows());
+        assert_eq!(
+            entries_for_new(&fresh),
+            vec![(
+                "kinds",
+                FmValue::Inline("{ conditions: none, results: none }".into())
+            )]
+        );
+        let ok = validate(&input(&FIXED_ROWS, &[], "none", "none")).unwrap();
+        assert_eq!(ok.kinds, NEW_NODE_KINDS);
+        // 既定（config / runs）に戻せば kinds の行は消す
+        assert_eq!(
+            updates(&fresh, &Layout::default()),
+            vec![("kinds", FmValue::Remove)]
+        );
     }
 
     #[test]

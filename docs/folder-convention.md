@@ -57,20 +57,16 @@ closes: false                # 親が issue のとき、この実験が考察済
 
 本文は H2 見出し（`## 問い` など）で区切ってパースする。
 
-### 欄の設定（任意。2026-12-03）
-
-実験のページに出す欄は、ノードごとに変えられる。既定と同じならキーは書かない。
+### ブロックの種類（任意。2026-12-03）
 
 ```yaml
-rows: [rationale, question, prediction, conditions, results, 使ったプロンプト, gap, discussion]  # 並び（足した欄を含む）
-hidden: [question]           # 消した（隠した）欄。中身は残る
-kinds: { conditions: text }  # 条件：config（既定）| text、結果：runs（既定）| text
+kinds: { conditions: none, results: none }   # 新しい実験（欄は空で、＋から足す）
 ```
 
-- 決まった欄：rationale（判断）・question（問い）・prediction（予測）・conditions（条件）・results（結果）・gap（予測とのズレ）・discussion（考察）。
-  prediction・gap・discussion は消せない。
-- 条件をテキストにしたときの文章は本文の `## 条件`。足した欄の中身は本文の `## <名前>`（rows に書いた名前だけを見出しとして読む）。
-- それ以外の `## …` の行は、ひとつ前の欄の中身として読む。
+- `conditions`：`config`（条件の差分のブロックを出す。キーが無いときの既定）／`none`・`text`（出さない）。条件の文章は本文の `## 条件`。
+- `results`：`runs`（数値の結果のブロックを出す。キーが無いときの既定）／`none`（runs/ に中身があれば出す）／`text`（出さない）。
+  結果の文章は `summary.md`。
+- 欄（判断・問い・予測・条件・結果・予測とのズレ・考察）はいつも出す。`rows` / `hidden`（以前の版で書いたもの）は読めるが、決まった欄は隠さない。
 
 ## issue ノード
 

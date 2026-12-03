@@ -13,6 +13,7 @@ import { useProjectDerived } from "../../hooks/useProjectDerived";
 import { closeCreateFlow, goToStep, useCreateFlowStore, type CreateFlow } from "../../state/createFlowStore";
 import { openCard } from "../../state/projectActions";
 import { useProjectStore } from "../../state/projectStore";
+import { revealRow } from "../../state/revealStore";
 import { notify, reportError } from "../../state/toastStore";
 import { sectionFieldId } from "../ui/format";
 import { Modal } from "../ui/Modal";
@@ -26,6 +27,9 @@ import { SkipStep } from "./SkipStep";
 async function focusFirstEmpty(parent: ExperimentNode): Promise<void> {
   const target = missingReflection(parent)[0] ?? "discussion";
   if (!(await openCard(parent.id, { focus: false }))) return;
+  // 空の欄は＋だけなので、先に文章のブロックを出す
+  const root = useProjectStore.getState().snapshot?.root;
+  if (root) revealRow(root, parent.id, target);
   // 開いたカードが描かれてから、カードの中だけをスクロールして欄へ（キャンバス自体は動かさない）
   window.setTimeout(() => {
     const el = document.getElementById(sectionFieldId(target));
@@ -39,7 +43,9 @@ async function focusFirstEmpty(parent: ExperimentNode): Promise<void> {
 }
 
 /** 作ったカードは開いた状態になるので、最初に書く欄（問い）へフォーカスを移す。 */
-function focusNewCard(): void {
+function focusNewCard(root: string, nodeId: string): void {
+  // 新しい実験は欄が空（＋だけ）。まず問いの文章のブロックを出して、そこへ
+  revealRow(root, nodeId, "question");
   window.setTimeout(() => {
     document.getElementById(sectionFieldId("question"))?.focus({ preventScroll: true });
   }, 60);
@@ -112,7 +118,7 @@ function ExperimentFlow({ root, flow, parent, carrier, debtCount, rootLabel }: F
       });
       useProjectStore.getState().applySnapshot(result.snapshot, result.nodeId);
       closeCreateFlow({ restore: false });
-      focusNewCard();
+      focusNewCard(root, result.nodeId);
       notify(`${result.nodeId} を作りました`);
     } catch (error) {
       reportError(error);

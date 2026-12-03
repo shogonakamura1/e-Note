@@ -1,7 +1,6 @@
 /**
- * ノードのページ（方眼紙）。実験は、ノードの欄の並び（meta.rows。消した欄は出さない）の順に：
- * 判断 → 問い → 予測 → 条件 → 結果の境界線 → 結果 → 予測とのズレ → 考察（既定）と、足した欄。最後に消した欄とこの先。
- * 欄ごとに、触れたときだけ操作（種類・消す・下に欄を足す）が出る。docs/architecture.md 6.5。
+ * ノードのページ（方眼紙）。実験の欄はいつも同じ：判断 → 問い → 予測 → 条件 → 結果の境界線 → 結果 → 予測とのズレ → 考察 → この先。
+ * 欄の中身はブロック。最初は空で＋だけ。＋で足し（文章／条件の差分／数値の結果）、ブロックの右上の × で消す。docs/architecture.md 6.5。
  *
  * ノードやプロジェクトが変わったら key で丸ごと作り直し、各欄の下書きを持ち越さない（切り替え前に保存は済ませている）。
  * 保存は、このページを描いた時点のプロジェクト（root）宛てに送る。切り替えの瞬間に残っていた保存が
@@ -10,12 +9,13 @@
 import { Fragment, useMemo } from "react";
 import type { ReactNode } from "react";
 import { api } from "../../lib/api";
-import type { ExperimentNode, NodeLayout, NodeMetaPatch, ProjectSnapshot, SectionKey } from "../../lib/types";
+import { DEFAULT_ROWS, type ExperimentNode, type NodeLayout, type NodeMetaPatch, type ProjectSnapshot, type SectionKey } from "../../lib/types";
+import { showConfigBlock, showRunsBlock } from "../../lib/rowKinds";
 import { deriveProject } from "../../hooks/useProjectDerived";
 import { runSave } from "../../state/projectActions";
 import { useProjectStore } from "../../state/projectStore";
-import { ConfigRow } from "../config-diff/ConfigRow";
-import { ROW_LABELS, SECTION_LABELS, extraFieldId, sectionFieldId } from "../ui/format";
+import { ConfigBlock } from "../config-diff/ConfigRow";
+import { SECTION_LABELS, extraFieldId, sectionFieldId } from "../ui/format";
 import { NextRow } from "./NextRow";
 import { NodeHeader } from "./NodeHeader";
 import { PageRow } from "./PageRow";
@@ -23,13 +23,12 @@ import { PenField } from "./PenField";
 import { PredictionRow } from "./PredictionRow";
 import { RationaleRow } from "./RationaleRow";
 import { ResultsBoundary, ResultsRow } from "./results/ResultsSection";
-import { isBuiltinRow, restoreRow } from "./rows/layoutEdit";
-import { RowTools } from "./rows/RowTools";
 import { FromIssueRow } from "./FromIssueRow";
 import { IssuePage } from "./IssuePage";
 import { StartPage } from "./StartPage";
 import { NodePageContext } from "./nodePageContext";
 import { SkipBand } from "./SkipBand";
+import { AddBlock, TEXT_BLOCK, TextBlock, useTextBlock, type BlockOption } from "./rows/Block";
 
 export interface NodePageProps {
   snapshot: ProjectSnapshot;
@@ -51,41 +50,39 @@ function useSavers(root: string, nodeId: string) {
   );
 }
 
+const TEXT_ONLY: readonly BlockOption[] = TEXT_BLOCK;
+
 interface TextRowProps {
+  /** 欄のキー（足した欄はラベル）。 */
+  row: string;
   label: string;
   fieldId: string;
   remote: string;
   onSave: (value: string) => Promise<void>;
   note?: string;
-  tools: ReactNode;
 }
 
-/** 文章を書く欄（人の声）。 */
-function TextRow({ label, fieldId, remote, onSave, note, tools }: TextRowProps) {
+/** 文章の欄（人の声）。空なら＋だけ。文章のブロックは右上の × で消す（中身があれば一度たずねる）。 */
+function TextRow({ row, label, fieldId, remote, onSave, note }: TextRowProps) {
+  const block = useTextBlock(row, fieldId, remote);
+  const hasContent = remote.trim() !== "";
   return (
-    <PageRow label={label} voice="pen" note={note} htmlFor={fieldId} tools={tools}>
-      <PenField fieldId={fieldId} label={label} remote={remote} onSave={onSave} />
+    <PageRow label={label} voice="pen" note={note} htmlFor={block.show ? fieldId : undefined}>
+      {block.show ? (
+        <TextBlock
+          label={label}
+          hasContent={hasContent}
+          onRemove={() => {
+            block.hide();
+            if (hasContent) void runSave(() => onSave(""));
+          }}
+        >
+          <PenField fieldId={fieldId} label={label} remote={remote} onSave={onSave} />
+        </TextBlock>
+      ) : (
+        <AddBlock label={label} row={row} options={TEXT_ONLY} onAdd={block.reveal} />
+      )}
     </PageRow>
-  );
-}
-
-interface HiddenRowsProps {
-  layout: NodeLayout;
-  onChange: (layout: NodeLayout) => void;
-}
-
-/** 消した欄。押すと戻す。 */
-function HiddenRows({ layout, onChange }: HiddenRowsProps) {
-  if (layout.hidden.length === 0) return null;
-  return (
-    <div className="hidden-rows" role="group" aria-label="消した欄">
-      <span className="hidden-rows__label">消した欄</span>
-      {layout.hidden.map((row) => (
-        <button key={row} type="button" className="hidden-rows__item" title="押すと戻す" onClick={() => onChange(restoreRow(layout, row))}>
-          {isBuiltinRow(row) ? ROW_LABELS[row] : row}
-        </button>
-      ))}
-    </div>
   );
 }
 
@@ -130,75 +127,109 @@ function ExperimentPage({ snapshot, node, save }: ExperimentPageProps) {
   const issue = parent?.meta.type === "issue" ? parent : null;
   const afterNote = node.hasResults ? undefined : "結果が入ってから";
   const layout: NodeLayout = { rows: node.meta.rows, hidden: node.meta.hidden, kinds: node.meta.kinds };
-  const changeLayout = (next: NodeLayout) => void runSave(() => save.meta({ layout: next }));
-  const visible = layout.rows.filter((row) => !layout.hidden.includes(row));
-  // 結果の境界線は結果の欄の上。結果の欄を消していれば、予測とのズレの上
-  const boundaryBefore = visible.includes("results") ? "results" : "gap";
-  const tools = (row: string, content = "") => <RowTools row={row} layout={layout} content={content} onChange={changeLayout} />;
+  const setKinds = (kinds: Partial<NodeLayout["kinds"]>) => void runSave(() => save.meta({ layout: { ...layout, kinds: { ...layout.kinds, ...kinds } } }));
+  // 決まった欄はいつも出す。足した欄（以前の機能で作ったもの）は中身があるときだけ
+  const rows = [...DEFAULT_ROWS, ...layout.rows.filter((r) => !isRowKey(r) && extraContent(node, r).trim() !== "")];
+
+  const conditionsText = useTextBlock("conditions", sectionFieldId("conditions"), node.sections.conditions);
+  const resultsText = useTextBlock("results", "field-summary", node.summary ?? "");
+  const showConfig = showConfigBlock(node);
+  const showRuns = showRunsBlock(node);
 
   const renderRow = (row: string): ReactNode => {
     switch (row) {
       case "rationale":
-        return (
-          <RationaleRow
-            node={node}
-            parent={parent}
-            isOrphan={treeNode?.isOrphan ?? false}
-            onSave={(v) => save.meta({ rationale: v })}
-            tools={tools(row)}
-          />
-        );
+        return <RationaleRow node={node} parent={parent} isOrphan={treeNode?.isOrphan ?? false} onSave={(v) => save.meta({ rationale: v })} />;
       case "question":
       case "gap":
       case "discussion":
         return (
           <TextRow
+            row={row}
             label={SECTION_LABELS[row]}
             fieldId={sectionFieldId(row)}
             remote={node.sections[row]}
             onSave={save.section(row)}
             note={row === "question" ? undefined : afterNote}
-            tools={tools(row)}
           />
         );
       case "prediction":
-        return <PredictionRow node={node} onSave={save.section("prediction")} tools={tools(row)} />;
-      case "conditions":
-        return layout.kinds.conditions === "config" ? (
-          <ConfigRow
+        return <PredictionRow node={node} onSave={save.section("prediction")} />;
+      case "conditions": {
+        const options = [
+          ...(conditionsText.show ? [] : [{ value: "text", label: "テキスト" }]),
+          ...(showConfig ? [] : [{ value: "config", label: "条件の差分（config.yaml）" }]),
+        ];
+        const diff = diffs.get(node.id) ?? null;
+        const hasText = node.sections.conditions.trim() !== "";
+        return (
+          <PageRow label={SECTION_LABELS.conditions} voice="slip" note={showConfig && diff ? `変更 ${diff.countedChangeCount} キー` : null}>
+            {showConfig ? (
+              <ConfigBlock
+                node={node}
+                base={base}
+                viaIssue={issue && base ? issue.id : null}
+                diff={diff}
+                template={snapshot.template}
+                onSaveConfig={save.config}
+                onSaveReason={(v) => save.meta({ diffOverrideReason: v })}
+                onRemove={() => setKinds({ conditions: "none" })}
+              />
+            ) : null}
+            {conditionsText.show ? (
+              <TextBlock
+                label={SECTION_LABELS.conditions}
+                hasContent={hasText}
+                onRemove={() => {
+                  conditionsText.hide();
+                  if (hasText) void runSave(() => save.section("conditions")(""));
+                }}
+              >
+                <PenField fieldId={sectionFieldId("conditions")} label={SECTION_LABELS.conditions} remote={node.sections.conditions} onSave={save.section("conditions")} />
+              </TextBlock>
+            ) : null}
+            <AddBlock
+              label={SECTION_LABELS.conditions}
+              row={row}
+              options={options}
+              onAdd={(value) => (value === "config" ? setKinds({ conditions: "config" }) : conditionsText.reveal())}
+            />
+          </PageRow>
+        );
+      }
+      case "results": {
+        const options = [
+          ...(resultsText.show ? [] : [{ value: "text", label: "テキスト" }]),
+          ...(showRuns ? [] : [{ value: "runs", label: "数値の結果（runs/）" }]),
+        ];
+        const hasSummary = (node.summary ?? "").trim() !== "";
+        return (
+          <ResultsRow
             node={node}
             base={base}
-            viaIssue={issue && base ? issue.id : null}
-            diff={diffs.get(node.id) ?? null}
-            template={snapshot.template}
-            onSaveConfig={save.config}
-            onSaveReason={(v) => save.meta({ diffOverrideReason: v })}
-            tools={tools(row)}
-          />
-        ) : (
-          <TextRow
-            label={SECTION_LABELS.conditions}
-            fieldId={sectionFieldId("conditions")}
-            remote={node.sections.conditions}
-            onSave={save.section("conditions")}
-            tools={tools(row)}
-          />
-        );
-      case "results":
-        return <ResultsRow node={node} base={base} onSaveSummary={save.summary} kind={layout.kinds.results} tools={tools(row)} />;
-      default: {
-        const index = node.sections.extra.findIndex((e) => e.label === row);
-        const content = index < 0 ? "" : node.sections.extra[index].content;
-        return (
-          <TextRow
-            label={row}
-            fieldId={extraFieldId(index < 0 ? layout.rows.indexOf(row) : index)}
-            remote={content}
-            onSave={save.section(row)}
-            tools={tools(row, content)}
+            onSaveSummary={save.summary}
+            showRuns={showRuns}
+            showText={resultsText.show}
+            textEditing={resultsText.show && !hasSummary}
+            onRemoveRuns={() => setKinds({ results: "text" })}
+            onRemoveText={() => {
+              resultsText.hide();
+              if (hasSummary) void runSave(() => save.summary(""));
+            }}
+            add={<AddBlock label="結果" row={row} options={options} onAdd={(value) => (value === "runs" ? setKinds({ results: "runs" }) : resultsText.reveal())} />}
           />
         );
       }
+      default:
+        return (
+          <TextRow
+            row={row}
+            label={row}
+            fieldId={extraFieldId(layout.rows.indexOf(row))}
+            remote={extraContent(node, row)}
+            onSave={save.section(row)}
+          />
+        );
     }
   };
 
@@ -207,14 +238,21 @@ function ExperimentPage({ snapshot, node, save }: ExperimentPageProps) {
       <NodeHeader node={node} saveMeta={save.meta} />
       {issue ? <FromIssueRow node={node} issue={issue} saveMeta={save.meta} /> : null}
       <SkipBand node={node} />
-      {visible.map((row) => (
+      {rows.map((row) => (
         <Fragment key={row}>
-          {row === boundaryBefore ? <ResultsBoundary node={node} /> : null}
+          {row === "results" ? <ResultsBoundary node={node} /> : null}
           {renderRow(row)}
         </Fragment>
       ))}
-      <HiddenRows layout={layout} onChange={changeLayout} />
       <NextRow node={node} tree={tree} />
     </article>
   );
+}
+
+function extraContent(node: ExperimentNode, label: string): string {
+  return node.sections.extra.find((e) => e.label === label)?.content ?? "";
+}
+
+function isRowKey(row: string): boolean {
+  return (DEFAULT_ROWS as readonly string[]).includes(row);
 }

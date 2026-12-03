@@ -77,3 +77,11 @@ export async function fillCreateForm(page: Page, title: string, slug: string, ra
   await form.getByRole("button", { name: "実験を作る" }).click();
   await expect(dialog(page)).toHaveCount(0);
 }
+
+/** 開いたカードの欄の文章（#field-<key>）。空の欄は＋だけなので、無ければ＋を押して出す。 */
+export async function textField(page: Page, key: string): Promise<Locator> {
+  const field = page.locator(`.open-card #field-${key}`);
+  if ((await field.count()) === 0) await page.locator(`.open-card [data-add-block="${key}"]`).click();
+  await expect(field).toBeVisible();
+  return field;
+}

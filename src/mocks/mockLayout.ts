@@ -116,14 +116,14 @@ function readHidden(value: JsonValue | undefined, rows: readonly string[]): stri
 }
 
 function isConditionsKind(value: unknown): value is RowKinds["conditions"] {
-  return value === "config" || value === "text";
+  return value === "none" || value === "config" || value === "text";
 }
 
 function isResultsKind(value: unknown): value is RowKinds["results"] {
-  return value === "runs" || value === "text";
+  return value === "none" || value === "runs" || value === "text";
 }
 
-/** kinds を読む：不正な値は既定（本物は警告を出す）。 */
+/** kinds を読む：無い（今日より前のノード）・不正な値は既定（config / runs。本物は不正な値に警告を出す）。 */
 function readKinds(value: JsonValue | undefined): RowKinds {
   const map = value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
   return {
@@ -179,7 +179,7 @@ export function validateLayout(layout: NodeLayout): NodeLayout {
   const hidden = validateHidden(layout.hidden, rows);
   const { conditions, results } = layout.kinds;
   if (!isConditionsKind(conditions) || !isResultsKind(results)) {
-    fail("invalid_input", "条件の種類は config か text、結果の種類は runs か text です。");
+    fail("invalid_input", "条件の種類は none・config・text、結果の種類は none・runs・text のどれかです。");
   }
   return { rows, hidden, kinds: { conditions, results } };
 }

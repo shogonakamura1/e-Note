@@ -4,6 +4,7 @@
  */
 import { flattenConfig, formatConfigValue, type ConfigDiffEntry, type ConfigDiffResult, type KeyClass } from "../../lib/configDiff";
 import { hasActiveSkip, missingReflection } from "../../lib/debt";
+import { showConfigBlock, showRunsBlock } from "../../lib/rowKinds";
 import { formatMetric, summarizeRuns } from "../../lib/stats";
 import type { ConfigTemplate, ExperimentNode } from "../../lib/types";
 import { shortKey } from "../ui/format";
@@ -177,17 +178,20 @@ export function buildCardSummary(
   const isIssue = node.meta.type === "issue";
   const isStart = node.meta.type === "start";
   const experiments = context.children.filter((c) => c.meta.type === "experiment");
-  const shows = (row: string) => !node.meta.hidden.includes(row);
-  const conditionsAsText = node.meta.type === "experiment" && node.meta.kinds.conditions === "text";
-  const resultsAsText = node.meta.type === "experiment" && node.meta.kinds.results === "text";
-  const conditions: SummaryConditions =
-    isIssue || !shows("conditions")
-      ? { mode: "none", rows: [], more: 0, caution: false }
-      : conditionsAsText
-        ? { mode: "text", text: firstLines(node.sections.conditions, 2), rows: [], more: 0, caution: false }
-        : diff
-          ? diffConditions(node, diff)
-          : requiredConditions(node, template);
+  // 条件・結果は、ページに出ているブロックに合わせる（条件の差分が無ければ文章、結果の数値が無ければ文章）
+  const isExperiment = node.meta.type === "experiment";
+  const configShown = !isExperiment || showConfigBlock(node);
+  const runsShown = !isExperiment || showRunsBlock(node);
+  const conditionsText = firstLines(node.sections.conditions, 2);
+  const conditions: SummaryConditions = isIssue
+    ? { mode: "none", rows: [], more: 0, caution: false }
+    : configShown
+      ? diff
+        ? diffConditions(node, diff)
+        : requiredConditions(node, template)
+      : conditionsText !== ""
+        ? { mode: "text", text: conditionsText, rows: [], more: 0, caution: false }
+        : { mode: "none", rows: [], more: 0, caution: false };
   const fromIssue =
     !isIssue && context.parent?.meta.type === "issue" ? { id: context.parent.id, closes: node.meta.closes } : null;
   return {
@@ -197,9 +201,9 @@ export function buildCardSummary(
       ? { experiments: { total: experiments.length, reviewed: experiments.filter((c) => c.meta.status === "reviewed").length } }
       : null,
     fromIssue,
-    question: shows("question") ? node.sections.question.trim() : "",
-    result: isIssue || isStart || resultsAsText || !shows("results") ? null : summarizeResult(node),
-    textResult: resultsAsText && shows("results") ? firstLines(node.summary ?? "", 1) || null : null,
+    question: node.sections.question.trim(),
+    result: isIssue || isStart || !runsShown ? null : summarizeResult(node),
+    textResult: isExperiment && !runsShown ? firstLines(node.summary ?? "", 1) || null : null,
     marks: isIssue || isStart ? [] : marksOf(node),
   };
 }

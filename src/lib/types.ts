@@ -112,16 +112,20 @@ export const FIXED_ROWS: readonly RowKey[] = ["prediction", "gap", "discussion"]
 export const DEFAULT_ROWS: readonly RowKey[] = ["rationale", "question", "prediction", "conditions", "results", "gap", "discussion"];
 
 /**
- * 条件と結果の中身の種類。
- * - conditions: config＝config.yaml と比較相手との差分 ／ text＝`## 条件` の文章（例：Claude に投げたプロンプト）
- * - results: runs＝runs/ の表と図＋summary.md ／ text＝summary.md だけ
+ * 条件と結果の中身の種類（ブロック）。
+ * - conditions: config＝config.yaml と比較相手との差分 ／ text＝`## 条件` の文章（例：Claude に投げたプロンプト）／ none＝まだ選んでいない（＋だけ）
+ * - results: runs＝runs/ の表と図＋summary.md ／ text＝summary.md だけ ／ none＝まだ選んでいない（中身が届けば自動で出す）
  */
 export interface RowKinds {
-  conditions: "config" | "text";
-  results: "runs" | "text";
+  conditions: "none" | "config" | "text";
+  results: "none" | "runs" | "text";
 }
 
+/** node.md に kinds が無いとき（2026-12-03 より前のノード）の種類。 */
 export const DEFAULT_KINDS: RowKinds = { conditions: "config", results: "runs" };
+
+/** 引き継ぐ欄の設定が無い新しい実験の種類（欄は空で、＋から選ぶ）。node.md には明示して書く。 */
+export const NEW_NODE_KINDS: RowKinds = { conditions: "none", results: "none" };
 
 /** 欄の並び・消した欄・種類をまとめて置き換える（NodeMetaPatch.layout）。 */
 export interface NodeLayout {

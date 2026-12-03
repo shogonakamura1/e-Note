@@ -216,6 +216,10 @@ test("出発点の＋からは、ゲートなしで最初の実験を作れる�
   const page6 = openPage(page, "0006");
   await expect(page6).toBeVisible();
   await expect(page6).toContainText("出発点 0005 からの判断");
+  // 新しい実験の条件の欄は空。＋で条件の差分を足すと、出発点と同じ設定だとわかる
+  const conditions = page6.getByRole("region", { name: "条件", exact: true });
+  await conditions.getByRole("button", { name: "条件にブロックを足す" }).click();
+  await conditions.getByRole("button", { name: "条件の差分（config.yaml）" }).click();
   await expect(page6).toContainText("出発点 0005 との差分");
   await expect(page6).toContainText("親と同じ設定です。");
   await expect(debtCount(page)).toHaveText("0");

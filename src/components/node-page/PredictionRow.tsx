@@ -10,11 +10,12 @@ import { PageRow } from "./PageRow";
 import { PenField } from "./PenField";
 import { CornerStamp } from "./stamps/CornerStamp";
 import { DateStamp } from "./stamps/DateStamp";
+import { AddBlock, TEXT_BLOCK, TextBlock, useTextBlock } from "./rows/Block";
+import { runSave } from "../../state/projectActions";
 
 export interface PredictionRowProps {
   node: ExperimentNode;
   onSave: (value: string) => Promise<void>;
-  tools?: ReactNode;
 }
 
 const READ_ONLY: readonly PredictionState[] = ["locked", "tampered"];
@@ -48,23 +49,43 @@ function Stamp({ node, fresh, onPressed }: StampProps): ReactNode {
   }
 }
 
-export function PredictionRow({ node, onSave, tools }: PredictionRowProps) {
+export function PredictionRow({ node, onSave }: PredictionRowProps) {
   const fresh = useProjectStore((s) => Boolean(s.freshLocks[node.id]));
   const consume = useProjectStore((s) => s.consumeFreshLock);
   const state = node.predictionState;
   const readOnly = READ_ONLY.includes(state);
+  // 予測がまだ空で結果も無いうちは＋だけ（結果が入ったあとは印と一緒に欄を出す）
+  const block = useTextBlock("prediction", sectionFieldId("prediction"), node.sections.prediction);
+  const shown = state !== "open" || block.show;
 
   return (
-    <PageRow label={SECTION_LABELS.prediction} voice="pen" htmlFor={readOnly ? undefined : sectionFieldId("prediction")} tools={tools}>
-      <PenField
-        fieldId={sectionFieldId("prediction")}
-        label={SECTION_LABELS.prediction}
-        remote={node.sections.prediction}
-        onSave={onSave}
-        readOnly={readOnly}
-        aside={<Stamp node={node} fresh={fresh} onPressed={() => consume(node.id)} />}
-        hint={HINTS[state] === null ? undefined : <span className={`prediction-hint prediction-hint--${state}`}>{HINTS[state]}</span>}
-      />
+    <PageRow label={SECTION_LABELS.prediction} voice="pen" htmlFor={readOnly || !shown ? undefined : sectionFieldId("prediction")}>
+      {shown ? (
+        <TextBlock
+          label={SECTION_LABELS.prediction}
+          hasContent={node.sections.prediction.trim() !== ""}
+          onRemove={
+            readOnly
+              ? undefined
+              : () => {
+                  block.hide();
+                  if (node.sections.prediction.trim() !== "") void runSave(() => onSave(""));
+                }
+          }
+        >
+          <PenField
+            fieldId={sectionFieldId("prediction")}
+            label={SECTION_LABELS.prediction}
+            remote={node.sections.prediction}
+            onSave={onSave}
+            readOnly={readOnly}
+            aside={<Stamp node={node} fresh={fresh} onPressed={() => consume(node.id)} />}
+            hint={HINTS[state] === null ? undefined : <span className={`prediction-hint prediction-hint--${state}`}>{HINTS[state]}</span>}
+          />
+        </TextBlock>
+      ) : (
+        <AddBlock label={SECTION_LABELS.prediction} row="prediction" options={TEXT_BLOCK} onAdd={block.reveal} />
+      )}
     </PageRow>
   );
 }

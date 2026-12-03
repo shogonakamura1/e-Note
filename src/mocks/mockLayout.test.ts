@@ -3,7 +3,7 @@
  * 本物（Rust）の規則をモックで再現できているかを確かめる。
  */
 import { describe, expect, it } from "vitest";
-import { DEFAULT_KINDS, DEFAULT_ROWS, type CreateNodeInput, type NodeLayout, type ProjectSnapshot } from "../lib/types";
+import { DEFAULT_KINDS, DEFAULT_ROWS, NEW_NODE_KINDS, type CreateNodeInput, type NodeLayout, type ProjectSnapshot } from "../lib/types";
 import { SAMPLE_ROOT, parseNodeMd } from "./fixtures";
 import { createMockBackend } from "./mockBackend";
 import { runNotesAnswer } from "./mockClaude";
@@ -72,6 +72,11 @@ describe("モックの node.md の読み込み：欄の並び", () => {
       nodeMd("rows: [question, question, conditions, \"#見出し\", 問い, メモ, メモ, discussion]\n", ""),
     );
     expect(meta.rows).toEqual(["question", "prediction", "conditions", "gap", "メモ", "discussion"]);
+  });
+
+  it("kinds の none（まだ選んでいない）を読む", () => {
+    const { meta } = parseNodeMd(nodeMd("kinds: { conditions: none, results: none }\n", ""));
+    expect(meta.kinds).toEqual({ conditions: "none", results: "none" });
   });
 
   it("hidden の消せない欄・rows に無い欄は無視し、kinds の不正な値は既定に戻す", () => {
@@ -162,11 +167,18 @@ describe("モックの updateNodeMeta：layout", () => {
     ["決まった欄のキーと同じラベル", { rows: [...DEFAULT_ROWS.filter((r) => r !== "results"), "prediction"] }],
     ["同じラベルが 2 つ", { rows: [...DEFAULT_ROWS, "メモ", "メモ "] }],
     ["種類の値が不正", { kinds: { conditions: "yaml", results: "runs" } as unknown as NodeLayout["kinds"] }],
+    ["結果の種類が不正", { kinds: { conditions: "none", results: "config" } as unknown as NodeLayout["kinds"] }],
   ])("%s は invalid_input", async (_, patch) => {
     const { backend, root } = await openSample();
     await expect(backend.updateNodeMeta(root, "0003", { layout: { ...DEFAULT_LAYOUT, ...patch } })).rejects.toMatchObject({
       code: "invalid_input",
     });
+  });
+
+  it("種類を none（空に戻す）にできる", async () => {
+    const { backend, root } = await openSample();
+    const s = await backend.updateNodeMeta(root, "0003", { layout: { ...DEFAULT_LAYOUT, kinds: NEW_NODE_KINDS } });
+    expect(node(s, "0003").meta.kinds).toEqual(NEW_NODE_KINDS);
   });
 
   it("30 文字のラベルは使える", async () => {
@@ -231,14 +243,25 @@ describe("モックの createNode：欄の並びを写す", () => {
     expect(node(snapshot, nodeId).meta).toMatchObject(custom);
   });
 
-  it("出発点の下・親のない実験・issue と出発点は既定の並び", async () => {
+  it("引き継ぐ相手が無い実験（出発点の下・親のない実験）は既定の並びで、条件と結果は空（none）。issue と出発点は既定", async () => {
     const { backend, root } = await withCustomParent();
     const start = await backend.createNode(root, { ...childInput, nodeType: "start", slug: "start", rationale: "", body: "なぜ", configFrom: "0001" });
     expect(node(start.snapshot, start.nodeId).meta).toMatchObject(DEFAULT_LAYOUT);
+    const fresh = { ...DEFAULT_LAYOUT, kinds: NEW_NODE_KINDS };
     const underStart = await backend.createNode(root, { ...childInput, slug: "under-start", parentId: start.nodeId });
-    expect(node(underStart.snapshot, underStart.nodeId).meta).toMatchObject(DEFAULT_LAYOUT);
+    expect(node(underStart.snapshot, underStart.nodeId).meta).toMatchObject(fresh);
     const rootExperiment = await backend.createNode(root, { ...childInput, slug: "root", configFrom: "0001" });
-    expect(node(rootExperiment.snapshot, rootExperiment.nodeId).meta).toMatchObject(DEFAULT_LAYOUT);
+    expect(node(rootExperiment.snapshot, rootExperiment.nodeId).meta).toMatchObject(fresh);
+    const bare = await backend.createNode(root, { ...childInput, slug: "bare" });
+    expect(node(bare.snapshot, bare.nodeId).meta).toMatchObject(fresh);
+    // 引き継いだ実験の子は、その実験の種類（none）をそのまま写す
+    const grandchild = await backend.createNode(root, {
+      ...childInput,
+      slug: "grandchild",
+      parentId: underStart.nodeId,
+      parentSkip: { reason: "後で", triggerType: "next_child" },
+    });
+    expect(node(grandchild.snapshot, grandchild.nodeId).meta.kinds).toEqual(NEW_NODE_KINDS);
     const issue = await backend.createNode(root, { ...childInput, nodeType: "issue", slug: "idea", rationale: "", body: "x", parentId: "0001" });
     expect(node(issue.snapshot, issue.nodeId).meta).toMatchObject(DEFAULT_LAYOUT);
   });

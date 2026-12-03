@@ -422,7 +422,7 @@ fn a_child_experiment_copies_the_layout_but_not_the_custom_text() {
 }
 
 #[test]
-fn experiments_under_a_start_or_without_parent_get_the_default_layout() {
+fn experiments_under_a_start_start_with_empty_rows() {
     let (_tmp, root) = sample_copy();
     let start = CreateNodeInput {
         parent_id: None,
@@ -433,12 +433,78 @@ fn experiments_under_a_start_or_without_parent_get_the_default_layout() {
     };
     ops::create_node(&root, &start, NOW).unwrap();
     let r = ops::create_node(&root, &child("0005", "first"), NOW).unwrap();
-    assert_eq!(r.snapshot.node("0006").unwrap().meta.rows, default_rows());
-    let md = node_md(&root, "0006-first");
-    assert!(
-        md.contains("closes: false\n---\n"),
-        "既定なら書かない: {md}"
+    let m = &r.snapshot.node("0006").unwrap().meta;
+    assert_eq!(m.rows, default_rows());
+    assert_eq!(m.kinds.conditions, ConditionsKind::Unset);
+    assert_eq!(m.kinds.results, ResultsKind::Unset);
+    // 引き継ぐ欄の設定が無いので、種類は「まだ選んでいない」を明示して書く（rows・hidden は既定なので書かない）
+    let expected = "---\nid: \"0006\"\ntitle: 子\nparent: \"0005\"\nstatus: draft\ntype: experiment\ncreated_at: 2026-11-13T12:34:56+09:00\nrationale: 次を確かめる\ndiff_override_reason: null\nprediction_locked_at: null\nprediction_hash: null\nprediction_late: false\nskip: null\ncloses: false\nkinds: { conditions: none, results: none }\n---\n\n## 問い\n\n## 予測\n\n## 予測とのズレ\n\n## 考察\n";
+    assert_eq!(node_md(&root, "0006-first"), expected);
+    let json = serde_json::to_value(r.snapshot.node("0006").unwrap().meta.kinds).unwrap();
+    assert_eq!(
+        json,
+        serde_json::json!({"conditions": "none", "results": "none"})
     );
+
+    // その子は「まだ選んでいない」を写す
+    let r = ops::create_node(&root, &child("0006", "second"), NOW).unwrap();
+    assert_eq!(r.snapshot.node("0007").unwrap().meta.kinds, m.kinds);
+    assert!(
+        node_md(&root, "0007-second")
+            .contains("closes: false\nkinds: { conditions: none, results: none }\n---\n")
+    );
+}
+
+#[test]
+fn root_experiments_also_start_with_empty_rows() {
+    let (_tmp, root) = sample_copy();
+    for (slug, config_from) in [("plain-root", None), ("copied-root", Some("0002"))] {
+        let input = CreateNodeInput {
+            parent_id: None,
+            parent_skip: None,
+            config_from: config_from.map(str::to_string),
+            ..child("x", slug)
+        };
+        let r = ops::create_node(&root, &input, NOW).unwrap();
+        let md = node_md(&root, &format!("{}-{slug}", r.node_id));
+        assert!(
+            md.contains("closes: false\nkinds: { conditions: none, results: none }\n---\n"),
+            "{md}"
+        );
+    }
+    // 引き継ぐ相手がいれば、今までどおり写す（kinds の無いノードからは既定＝書かない）
+    let r = ops::create_node(&root, &child("0001", "from-legacy"), NOW).unwrap();
+    assert_eq!(
+        r.snapshot.node(&r.node_id).unwrap().meta.kinds.conditions,
+        ConditionsKind::Config
+    );
+    assert!(node_md(&root, &format!("{}-from-legacy", r.node_id)).contains("closes: false\n---\n"));
+}
+
+#[test]
+fn layout_patch_with_none_round_trips() {
+    let (_tmp, root) = sample_copy();
+    load_project(&root, NOW).unwrap();
+    let before = node_md(&root, "0002-list-format");
+    let defaults = default_rows();
+    let rows: Vec<&str> = defaults.iter().map(String::as_str).collect();
+    let s = set_layout(&root, "0002", &layout(&rows, &[], "none", "text"));
+    let k = s.node("0002").unwrap().meta.kinds;
+    assert_eq!(
+        (k.conditions, k.results),
+        (ConditionsKind::Unset, ResultsKind::Text)
+    );
+    assert_eq!(
+        node_md(&root, "0002-list-format"),
+        before.replace(
+            "skip: null\n---\n",
+            "skip: null\nkinds: { conditions: none, results: text }\n---\n"
+        )
+    );
+    // 結果が入ったか・予測のロックは種類に関係ない
+    assert!(s.node("0002").unwrap().has_results);
+    set_layout(&root, "0002", &layout(&rows, &[], "config", "runs"));
+    assert_eq!(node_md(&root, "0002-list-format"), before);
 }
 
 // 実行の記録 ------------------------------------------------------------------

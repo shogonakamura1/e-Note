@@ -3,12 +3,12 @@
  * WKWebView 固有の挙動（確定 Enter で isComposing が false になる）は実機でしか確かめられない。
  */
 import { expect, test } from "@playwright/test";
-import { openSample, savedSection, selectNode } from "./helpers";
+import { openSample, savedSection, selectNode, textField } from "./helpers";
 
 test("変換中は保存せず、確定後に保存する", async ({ page }) => {
   await openSample(page);
   await selectNode(page, "0003");
-  const field = page.locator("#field-gap");
+  const field = await textField(page, "gap");
   await field.click();
 
   const cdp = await page.context().newCDPSession(page);
@@ -27,7 +27,7 @@ test("変換中は保存せず、確定後に保存する", async ({ page }) => 
 test("変換中に外部で同じ欄が変わっても差し替えず、確定後にどちらを残すか選ばせる", async ({ page }) => {
   await openSample(page);
   await selectNode(page, "0003");
-  const field = page.locator("#field-gap");
+  const field = await textField(page, "gap");
   await field.click();
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Input.imeSetComposition", { text: "よそく", selectionStart: 3, selectionEnd: 3 });

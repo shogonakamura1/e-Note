@@ -11,12 +11,17 @@ import { InertMarkdown } from "../../ui/InertMarkdown";
 import { ConflictNotice } from "../ConflictNotice";
 import { useStashTarget } from "../nodePageContext";
 import { OrphanNotes } from "../OrphanNotes";
+import { RemoveButton } from "../rows/Block";
 
 export interface SummaryBlockProps {
   summary: string | null;
   /** runs/ に数値の結果があるか（無ければ、ここが結果そのものを書く場所になる）。 */
   hasRuns: boolean;
   onSave: (content: string) => Promise<void>;
+  /** 書く状態で開く（＋で出したばかりの空のブロック）。 */
+  startEditing?: boolean;
+  /** ブロックを外す（中身があれば一度たずねる）。 */
+  onRemove?: () => void;
 }
 
 
@@ -36,7 +41,7 @@ function SummaryEditor({ summary, onSave, onClose }: SummaryEditorProps) {
   });
   return (
     <div className="summary-editor">
-      <AutoTextarea className="summary-editor__input" aria-label="summary.md" spellCheck={false} minRows={5} {...field.inputProps} />
+      <AutoTextarea id="field-summary" className="summary-editor__input" aria-label="summary.md" spellCheck={false} minRows={5} {...field.inputProps} />
       {field.conflict !== null ? (
         <ConflictNotice external={field.conflict} onAccept={field.acceptRemote} onKeepMine={field.keepMine} />
       ) : null}
@@ -70,16 +75,20 @@ function actionLabel(summary: string | null, hasRuns: boolean): string {
   return hasRuns ? "summary.md を書く" : "結果を書く";
 }
 
-export function SummaryBlock({ summary, hasRuns, onSave }: SummaryBlockProps) {
-  const [editing, setEditing] = useState(false);
+export function SummaryBlock({ summary, hasRuns, onSave, startEditing = false, onRemove }: SummaryBlockProps) {
+  const [editing, setEditing] = useState(startEditing);
+  const hasContent = summary !== null && summary.trim() !== "";
   return (
     <div className="slip slip--summary">
       <div className="slip__caption">
         <span>summary.md</span>
         {!editing ? (
-          <button type="button" className="slip__action" onClick={() => setEditing(true)}>
-            {actionLabel(summary, hasRuns)}
-          </button>
+          <span className="slip__actions">
+            <button type="button" className="slip__action" onClick={() => setEditing(true)}>
+              {actionLabel(summary, hasRuns)}
+            </button>
+            {onRemove ? <RemoveButton label="結果の文章のブロック" confirm={hasContent} onRemove={onRemove} /> : null}
+          </span>
         ) : null}
       </div>
       {editing ? (

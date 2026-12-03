@@ -458,29 +458,22 @@ describe("buildExportMarkdown: 経路上の出発点", () => {
   });
 });
 
-describe("buildExportMarkdown: 欄の並び・消した欄・種類", () => {
+describe("buildExportMarkdown: 欄とブロック", () => {
   const base = makeNode({
     id: "0001",
     title: "基準",
     config: { model: { name: "m" } },
     configRaw: "model:\n  name: m\n",
   });
-  const filled = {
-    question: "Q",
-    prediction: "P",
-    gap: "G",
-    discussion: "D",
-    conditions: "次のプロンプトを使った：\n抽出してください",
-  };
-  const make = (meta: Parameters<typeof makeNode>[0]["meta"], extra: Parameters<typeof makeNode>[0] = { id: "0002" }) =>
+  const filled = { question: "Q", prediction: "P", gap: "G", discussion: "D" };
+  const make = (meta: Parameters<typeof makeNode>[0]["meta"], extra: Partial<Parameters<typeof makeNode>[0]> = {}) =>
     makeNode({
+      id: "0002",
       title: "対象",
       parent: "0001",
       sections: filled,
       config: { model: { name: "m2" } },
       configRaw: "model:\n  name: m2\n",
-      summary: "文章の結果",
-      runs: [makeRun("seed0", { acc: 0.5 })],
       runNotes: "### 実行したもの\n- scripts/run.py",
       ...extra,
       meta: { rationale: "なぜ", ...meta },
@@ -491,72 +484,98 @@ describe("buildExportMarkdown: 欄の並び・消した欄・種類", () => {
     return md.slice(md.indexOf(`## ${node.id}`));
   };
   const headings = (md: string) => md.split("\n").filter((l) => l.startsWith("### "));
+  const section = (md: string, heading: string) => {
+    const from = md.indexOf(`### ${heading}`);
+    const next = md.indexOf("\n### ", from + 1);
+    return md.slice(from, next < 0 ? undefined : next).trimEnd();
+  };
+  const DIFF_HEADING = "### 条件（親 0001 との差分）";
+  const ALL = ["### 問い", "### 予測", DIFF_HEADING, "### 結果", "### 予測とのズレ", "### 考察"];
 
   it("rows の順に欄を出す", () => {
     const md = exportOf(make({ rows: ["rationale", "prediction", "question", "results", "conditions", "gap", "discussion"] }));
-    expect(headings(md)).toEqual(["### 予測", "### 問い", "### 結果", "### 条件（親 0001 との差分）", "### 予測とのズレ", "### 考察"]);
+    expect(headings(md)).toEqual(["### 予測", "### 問い", "### 結果", DIFF_HEADING, "### 予測とのズレ", "### 考察"]);
   });
 
-  it("消した（隠した）欄・並びから外した欄は出さない", () => {
-    const md = exportOf(make({ hidden: ["question", "conditions"] }));
-    expect(headings(md)).toEqual(["### 予測", "### 結果", "### 予測とのズレ", "### 考察"]);
-    const removed = exportOf(make({ rows: ["prediction", "results", "gap", "discussion"] }));
-    expect(headings(removed)).toEqual(["### 予測", "### 結果", "### 予測とのズレ", "### 考察"]);
+  it("決まった欄は hidden に入っていても出す（判断の行も）", () => {
+    const md = exportOf(make({ hidden: ["rationale", "question", "conditions", "results"] }));
+    expect(headings(md)).toEqual(ALL);
+    expect(md).toContain("- なぜやったか: なぜ");
   });
 
-  it("判断（rationale）を消すと「なぜやったか」の行を出さない", () => {
-    expect(exportOf(make({}))).toContain("- なぜやったか: なぜ");
-    expect(exportOf(make({ hidden: ["rationale"] }))).not.toContain("なぜやったか");
-    expect(exportOf(make({ rows: ["question", "prediction", "conditions", "results", "gap", "discussion"] }))).not.toContain("なぜやったか");
+  it("rows に無い決まった欄も、既定の位置に補って出す", () => {
+    const md = exportOf(make({ rows: ["prediction", "results", "gap", "discussion"] }));
+    expect(headings(md)).toEqual(ALL);
+    expect(md).toContain("- なぜやったか: なぜ");
   });
 
-  it("条件を文章にしたノードは「条件」の見出しで文章を出す（config の差分は出さない）", () => {
-    const md = exportOf(make({ kinds: { conditions: "text", results: "runs" } }));
-    expect(md).toContain("### 条件\n次のプロンプトを使った：\n抽出してください");
-    expect(md).not.toContain("との差分");
-    expect(md).not.toContain("m → m2");
-    const blank = exportOf(make({ kinds: { conditions: "text", results: "runs" } }, { id: "0002", sections: { ...filled, conditions: "" } }));
-    expect(blank).toContain("### 条件\n（未記入）");
+  describe("条件：差分のブロック（kinds が config）と文章のブロック（`## 条件` に中身）", () => {
+    const text = "次のプロンプトを使った：\n抽出してください";
+
+    it("両方あれば、差分 → 文章の順に 1 つの欄で出す", () => {
+      const md = exportOf(make({ kinds: { conditions: "config", results: "runs" } }, { sections: { ...filled, conditions: text } }));
+      expect(section(md, "条件")).toBe(`${DIFF_HEADING}\n- 変更 \`model.name\`: m → m2\n\n${text}`);
+    });
+
+    it("差分だけ・文章だけ", () => {
+      expect(section(exportOf(make({ kinds: { conditions: "config", results: "runs" } })), "条件")).toBe(
+        `${DIFF_HEADING}\n- 変更 \`model.name\`: m → m2`,
+      );
+      for (const conditions of ["text", "none"] as const) {
+        const md = exportOf(make({ kinds: { conditions, results: "runs" } }, { sections: { ...filled, conditions: text } }));
+        expect(section(md, "条件")).toBe(`### 条件\n${text}`);
+      }
+    });
+
+    it("どちらも無ければ（未記入）。欄は消さない", () => {
+      for (const conditions of ["text", "none"] as const) {
+        expect(section(exportOf(make({ kinds: { conditions, results: "runs" } })), "条件")).toBe("### 条件\n（未記入）");
+      }
+    });
   });
 
-  it("結果を文章にしたノードは summary.md だけを出す（runs の表は出さない）", () => {
-    const md = exportOf(make({ kinds: { conditions: "config", results: "text" } }));
-    expect(md).toContain("### 結果\n文章の結果");
-    expect(md).not.toContain("| run |");
-    const blank = exportOf(make({ kinds: { conditions: "config", results: "text" } }, { id: "0002", summary: null }));
-    expect(blank).toContain("### 結果\n（結果なし）");
+  describe("結果：数値のブロック（kinds が runs、または none で runs あり）と文章のブロック（summary.md に中身）", () => {
+    const runs = [makeRun("seed0", { acc: 0.5 })];
+    const TABLE = "| run | acc |\n|---|---:|\n| seed0 | 0.5 |\n| 平均 ± std | 0.5 |";
+
+    it("両方あれば、数値 → 文章の順に出す（runs でも、none で runs があっても）", () => {
+      for (const results of ["runs", "none"] as const) {
+        const md = exportOf(make({ kinds: { conditions: "config", results } }, { runs, summary: "まとめ" }));
+        expect(section(md, "結果")).toBe(`### 結果\n${TABLE}\n\nまとめ`);
+      }
+    });
+
+    it("text（数値を切った）なら runs があっても表は出さない", () => {
+      const md = exportOf(make({ kinds: { conditions: "config", results: "text" } }, { runs, summary: "まとめ" }));
+      expect(section(md, "結果")).toBe("### 結果\nまとめ");
+    });
+
+    it("どちらも無ければ（結果なし）", () => {
+      for (const results of ["runs", "none", "text"] as const) {
+        expect(section(exportOf(make({ kinds: { conditions: "config", results } }, { summary: " " })), "結果")).toBe("### 結果\n（結果なし）");
+      }
+    });
   });
 
-  it("足した欄は「### ラベル」で中身を出し、空なら（未記入）。隠した足した欄は出さない", () => {
+  it("足した欄は中身があるときだけ「### ラベル」で出す（空・隠した欄は出さない）", () => {
     const rows = ["rationale", "question", "prediction", "使ったプロンプト", "conditions", "results", "gap", "discussion", "メモ", "隠したメモ"];
     const md = exportOf(
       make(
         { rows, hidden: ["隠したメモ"] },
         {
-          id: "0002",
           sections: {
             ...filled,
             extra: [
               { label: "使ったプロンプト", content: "抽出してください" },
-              { label: "メモ", content: "" },
+              { label: "メモ", content: " " },
               { label: "隠したメモ", content: "見せない" },
             ],
           },
         },
       ),
     );
-    expect(headings(md)).toEqual([
-      "### 問い",
-      "### 予測",
-      "### 使ったプロンプト",
-      "### 条件（親 0001 との差分）",
-      "### 結果",
-      "### 予測とのズレ",
-      "### 考察",
-      "### メモ",
-    ]);
-    expect(md).toContain("### 使ったプロンプト\n抽出してください");
-    expect(md).toContain("### メモ\n（未記入）");
+    expect(headings(md)).toEqual(["### 問い", "### 予測", "### 使ったプロンプト", DIFF_HEADING, "### 結果", "### 予測とのズレ", "### 考察"]);
+    expect(section(md, "使ったプロンプト")).toBe("### 使ったプロンプト\n抽出してください");
     expect(md).not.toContain("見せない");
   });
 

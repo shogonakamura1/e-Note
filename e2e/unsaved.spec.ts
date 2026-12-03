@@ -3,7 +3,7 @@
  * 衝突中・明示保存の編集中は「保存できていない」、ロックに間に合わなかった入力、未保存の印。
  */
 import { expect, test, type Page } from "@playwright/test";
-import { addRun, dialog, openPage, openSample, savedSection, selectNode, tryOpenCard } from "./helpers";
+import { addRun, dialog, openPage, openSample, savedSection, selectNode, textField, tryOpenCard } from "./helpers";
 
 interface ExitMock {
   requestExit(): Promise<boolean>;
@@ -43,7 +43,7 @@ test.beforeEach(async ({ page }) => {
 
 test("自動保存を待たずに終了しても、打った内容は保存されてから終了する", async ({ page }) => {
   await selectNode(page, "0003");
-  await page.locator("#field-question").fill("終了直前に書いた問い");
+  await (await textField(page, "question")).fill("終了直前に書いた問い");
   await requestExit(page);
   expect(await exitAnswer(page)).toBe(true);
   expect(await savedSection(page, "0003", "question")).toBe("終了直前に書いた問い");
@@ -52,7 +52,7 @@ test("自動保存を待たずに終了しても、打った内容は保存さ�
 
 test("衝突中の欄が残っていると終了前に確認が出て、「戻って確認する」で終了しない", async ({ page }) => {
   await selectNode(page, "0003");
-  await page.locator("#field-gap").fill("自分の書きかけ");
+  await (await textField(page, "gap")).fill("自分の書きかけ");
   await editExternally(page, "0003", "gap", "AI が書いた内容");
   await expect(page.locator(".conflict")).toBeVisible();
 
@@ -78,7 +78,7 @@ test("確認で「保存せずに終了」を選ぶと終了してよいと返�
 
 test("衝突中の欄があると別のノードへ移らず、どの欄かを知らせる", async ({ page }) => {
   await selectNode(page, "0003");
-  await page.locator("#field-gap").fill("自分の書きかけ");
+  await (await textField(page, "gap")).fill("自分の書きかけ");
   await editExternally(page, "0003", "gap", "AI が書いた内容");
   await expect(page.locator(".conflict")).toBeVisible();
 
@@ -103,7 +103,7 @@ test("config.yaml を編集したまま別のノードへ移ろうとすると�
 test("保存に失敗した欄には「未保存」の印が出て、移動は止まり、印を押すと保存し直せる", async ({ page }) => {
   await selectNode(page, "0003");
   await failWrites(page, true);
-  await page.locator("#field-question").fill("保存に失敗する問い");
+  await (await textField(page, "question")).fill("保存に失敗する問い");
   await page.locator("#field-question").blur();
   const mark = page.getByRole("button", { name: /未保存/ });
   await expect(mark).toBeVisible();
@@ -121,7 +121,7 @@ test("保存に失敗した欄には「未保存」の印が出て、移動は�
 
 test("予測を打っている最中にロックされたら、保存は送らず、間に合わなかった入力を薄く残す", async ({ page }) => {
   await selectNode(page, "0003");
-  const prediction = page.locator("#field-prediction");
+  const prediction = await textField(page, "prediction");
   await prediction.fill("ばらつきは小さくなるが、平均の正解率はほぼ変わらない。加えて書きかけ");
   await addRun(page, "0003");
 
