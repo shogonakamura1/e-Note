@@ -221,10 +221,14 @@ pub struct NodeMeta {
     pub kinds: RowKinds,
 }
 
-/// 条件の欄の中身：config.yaml と比較相手との差分か、`## 条件` の文章か。
+/// 条件の欄の中身：config.yaml と比較相手との差分か、`## 条件` の文章か、まだ選んでいないか。
+/// 既定（`kinds` の無い node.md＝2026-12-03 より前のノード）は config。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConditionsKind {
+    /// まだ選んでいない（画面は＋だけ出す）。ファイル・IPC では `none`。
+    #[serde(rename = "none")]
+    Unset,
     #[default]
     Config,
     Text,
@@ -233,6 +237,7 @@ pub enum ConditionsKind {
 impl ConditionsKind {
     pub fn parse(s: &str) -> Option<Self> {
         match s {
+            "none" => Some(Self::Unset),
             "config" => Some(Self::Config),
             "text" => Some(Self::Text),
             _ => None,
@@ -241,16 +246,21 @@ impl ConditionsKind {
 
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::Unset => "none",
             Self::Config => "config",
             Self::Text => "text",
         }
     }
 }
 
-/// 結果の欄の中身：runs/ の表と図＋summary.md か、summary.md だけか。
+/// 結果の欄の中身：runs/ の表と図＋summary.md か、summary.md だけか、まだ選んでいないか。
+/// 既定（`kinds` の無い node.md）は runs。どれでも、結果が入ったか・予測のロックには関係しない。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ResultsKind {
+    /// まだ選んでいない（中身が届けば画面が自動で出す）。ファイル・IPC では `none`。
+    #[serde(rename = "none")]
+    Unset,
     #[default]
     Runs,
     Text,
@@ -259,6 +269,7 @@ pub enum ResultsKind {
 impl ResultsKind {
     pub fn parse(s: &str) -> Option<Self> {
         match s {
+            "none" => Some(Self::Unset),
             "runs" => Some(Self::Runs),
             "text" => Some(Self::Text),
             _ => None,
@@ -267,6 +278,7 @@ impl ResultsKind {
 
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::Unset => "none",
             Self::Runs => "runs",
             Self::Text => "text",
         }

@@ -1,12 +1,12 @@
 /**
- * 結果の境界線と、結果（印字紙：runs の表・summary.md・図）。summary.md はいつでも書ける
- * （数値で測らない実験は、ここに文章で結果を書く。結果の欄の種類を「テキスト」にすると summary.md だけを出す）。
- * run-notes.md（Claude がまとめた実行の記録）があれば、いちばん下に畳んで出す。
+ * 結果の境界線と、結果の欄。中身はブロック：数値の結果（runs/ の表と図）と文章（summary.md。数値で測らない実験の結果）。
+ * どちらも＋で足し、ブロックの × で外す。run-notes.md（Claude がまとめた実行の記録）があれば、いちばん下に畳んで出す。
  */
 import { useMemo } from "react";
 import type { ReactNode } from "react";
 import type { ExperimentNode } from "../../../lib/types";
 import { InertMarkdown } from "../../ui/InertMarkdown";
+import { RemoveButton } from "../rows/Block";
 import { formatDateTime } from "../../ui/format";
 import { PageRow } from "../PageRow";
 import { Figures } from "./Figures";
@@ -19,10 +19,16 @@ export interface ResultsSectionProps {
   /** 比較相手（いちばん近い祖先の実験）。runs の表に差の行を出す。 */
   base: ExperimentNode | null;
   onSaveSummary: (content: string) => Promise<void>;
-  /** runs＝数値の結果（表と図）と summary.md ／ text＝summary.md だけ。 */
-  kind: "runs" | "text";
-  /** 欄の操作（PageRow の tools）。 */
-  tools?: ReactNode;
+  /** 数値の結果のブロック（runs/ の表と図）を出すか。 */
+  showRuns: boolean;
+  /** 文章のブロック（summary.md）を出すか。 */
+  showText: boolean;
+  /** ＋で出したばかりの空の文章ブロック（書く状態で開く）。 */
+  textEditing: boolean;
+  onRemoveRuns: () => void;
+  onRemoveText: () => void;
+  /** ＋（まだ無いブロックを足す）。 */
+  add: ReactNode;
 }
 
 export interface ResultsBoundaryProps {
@@ -60,7 +66,7 @@ function RunNotes({ text }: { text: string }) {
   );
 }
 
-export function ResultsRow({ node, base, onSaveSummary, kind, tools }: ResultsSectionProps) {
+export function ResultsRow({ node, base, onSaveSummary, showRuns, showText, textEditing, onRemoveRuns, onRemoveText, add }: ResultsSectionProps) {
   const baseId = base !== null && base.hasResults ? base.id : null;
   const baseRunList = base?.runs;
   // 同じ比較相手なら同じものを渡す（表と図の集計を描くたびにやり直さない）
@@ -68,27 +74,44 @@ export function ResultsRow({ node, base, onSaveSummary, kind, tools }: ResultsSe
     () => (baseId !== null && baseRunList !== undefined ? { id: baseId, runs: baseRunList } : null),
     [baseId, baseRunList],
   );
+  const hasRuns = node.runs.length > 0;
   return (
-    <PageRow label="結果" voice="slip" note={kind === "runs" && node.runs.length > 0 ? `run ${node.runs.length} 件` : null} tools={tools}>
-      {kind === "runs" && node.runs.length > 0 ? (
-        <div className="slip slip--runs">
-          <div className="slip__caption">
-            <span>runs/</span>
+    <PageRow label="結果" voice="slip" note={showRuns && hasRuns ? `run ${node.runs.length} 件` : null}>
+      {showRuns ? (
+        <div className="block block--runs">
+          <div className="slip slip--runs">
+            <div className="slip__caption">
+              <span>runs/</span>
+              <span className="slip__actions">
+                <RemoveButton label="数値の結果のブロック" confirm={false} onRemove={onRemoveRuns} />
+              </span>
+            </div>
+            {hasRuns ? (
+              <>
+                <RunsTable runs={node.runs} base={baseRuns} />
+                <ResultCharts nodeId={node.id} runs={node.runs} base={baseRuns} />
+              </>
+            ) : (
+              <p className="slip__empty">
+                <code>runs/&lt;run名&gt;/metrics.json</code> を置くと出ます。
+              </p>
+            )}
           </div>
-          <RunsTable runs={node.runs} base={baseRuns} />
-          <ResultCharts nodeId={node.id} runs={node.runs} base={baseRuns} />
+          {node.figures.length > 0 ? (
+            <div className="slip slip--figures">
+              <div className="slip__caption">
+                <span>figures/</span>
+              </div>
+              <Figures nodeId={node.id} figures={node.figures} />
+            </div>
+          ) : null}
         </div>
       ) : null}
-      <SummaryBlock summary={node.summary} hasRuns={kind === "runs" && node.runs.length > 0} onSave={onSaveSummary} />
-      {kind === "runs" && node.figures.length > 0 ? (
-        <div className="slip slip--figures">
-          <div className="slip__caption">
-            <span>figures/</span>
-          </div>
-          <Figures nodeId={node.id} figures={node.figures} />
-        </div>
+      {showText ? (
+        <SummaryBlock summary={node.summary} hasRuns={showRuns && hasRuns} startEditing={textEditing} onSave={onSaveSummary} onRemove={onRemoveText} />
       ) : null}
       {node.runNotes !== null && node.runNotes.trim() !== "" ? <RunNotes text={node.runNotes} /> : null}
+      {add}
     </PageRow>
   );
 }

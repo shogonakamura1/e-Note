@@ -1,15 +1,17 @@
 /**
  * ルート→選択ノードのパスを Markdown に書き出す。純粋関数のみ。
- * 実験の欄は画面と同じく meta.rows の順に出し、消した（隠した）欄は出さない。実行の記録（run-notes.md）は出さない。
+ * 実験の欄は画面と同じく meta.rows の順。決まった 7 つの欄はいつも出し（hidden は見ない）、欄の中は出るブロックを順に
+ * （条件：差分 → 文章、結果：数値 → 文章）。足した欄は隠しておらず中身があるときだけ。実行の記録（run-notes.md）は出さない。
  */
 import { diffConfigs } from "./configDiff";
 import type { ConfigDiffEntry, ConfigDiffResult } from "./configDiff";
 import { SKIP_TRIGGER_LABELS, hasActiveSkip } from "./debt";
+import { showConfigBlock, showRunsBlock } from "./rowKinds";
 import { formatMetric, summarizeRuns } from "./stats";
 import type { RunsTable } from "./stats";
 import { buildTree, nearestConfigAncestor, pathFromRoot } from "./tree";
 import type { TreeModel } from "./tree";
-import type { ExperimentNode, PredictionState, ProjectSnapshot, RowKey } from "./types";
+import { DEFAULT_ROWS, type ExperimentNode, type PredictionState, type ProjectSnapshot, type RowKey } from "./types";
 
 export interface ExportOptions {
   /** 書き出し日時。テストで固定するために渡せる。省略時は現在時刻。 */
@@ -180,11 +182,12 @@ function renderRunsTable(table: RunsTable): string[] {
   return out;
 }
 
-/** 結果の欄。種類が text なら summary.md だけ（runs の表は出さない）。 */
+/**
+ * 結果の欄：数値のブロック（runs の表。出すかは rowKinds.ts）→ 文章のブロック（summary.md）。どちらも無ければ（結果なし）。
+ */
 function renderResults(node: ExperimentNode): string {
   const parts: string[] = [];
-  const showRuns = node.meta.kinds.results === "runs";
-  if (showRuns && node.runs.length > 0) parts.push(renderRunsTable(summarizeRuns(node.runs)).join("\n"));
+  if (showRunsBlock(node) && node.runs.length > 0) parts.push(renderRunsTable(summarizeRuns(node.runs)).join("\n"));
   if (node.summary !== null && node.summary.trim() !== "") {
     parts.push(demoteHeadings(node.summary.trim(), EMBEDDED_HEADING_LEVEL));
   }
@@ -206,14 +209,14 @@ function renderPrediction(node: ExperimentNode): string {
   return `### 予測\n${rows.join("\n")}`;
 }
 
-/** 判断（rationale）は見出しの下の 1 行。欄を消した（隠した・並びから外した）ときは出さない。 */
+/** 判断（rationale）は見出しの下の 1 行（決まった欄なので、空でも（未記入）で出す）。 */
 function renderHeader(node: ExperimentNode): string {
   const rows = [
     `## ${node.id} ${node.meta.title}`,
     "",
     `- 状態: ${node.meta.status} ／ 種別: ${node.meta.type} ／ 作成: ${dateOnly(node.meta.createdAt)}`,
+    `- なぜやったか: ${node.meta.rationale?.trim() || BLANK}`,
   ];
-  if (visibleRows(node).includes("rationale")) rows.push(`- なぜやったか: ${node.meta.rationale?.trim() || BLANK}`);
   const skip = node.meta.skip;
   if (skip !== null && hasActiveSkip(node)) {
     rows.push(`- 考察スキップ中: ${skip.reason}（再通知: ${SKIP_TRIGGER_LABELS[skip.triggerType]}）`);
@@ -263,22 +266,37 @@ function isRowKey(row: string): row is RowKey {
   return ROW_KEYS.has(row);
 }
 
-/** 画面に出る欄（並び順。消した欄を除く）。 */
-function visibleRows(node: ExperimentNode): string[] {
-  return node.meta.rows.filter((row) => !node.meta.hidden.includes(row));
+/** 書き出す欄の並び。決まった欄は hidden に関係なく全部（rows に無ければ既定の位置に補う）、足した欄は隠していないもの。 */
+function exportRows(node: ExperimentNode): string[] {
+  const rows = node.meta.rows.filter((row) => isRowKey(row) || !node.meta.hidden.includes(row));
+  for (const key of DEFAULT_ROWS) {
+    if (rows.includes(key)) continue;
+    // 既定の並びで直前にある欄のすぐ後。無ければ直後にある欄の前。それも無ければ最後
+    const at = DEFAULT_ROWS.indexOf(key);
+    const before = DEFAULT_ROWS.slice(0, at).reverse().find((row) => rows.includes(row));
+    const after = DEFAULT_ROWS.slice(at + 1).find((row) => rows.includes(row));
+    const index = before !== undefined ? rows.indexOf(before) + 1 : after !== undefined ? rows.indexOf(after) : rows.length;
+    rows.splice(index, 0, key);
+  }
+  return rows;
 }
 
-/** 条件の欄。種類が text なら `## 条件` の文章、config なら比較相手との差分（か全文）。 */
+/**
+ * 条件の欄：差分のブロック（出すかは rowKinds.ts）→ 文章のブロック（`## 条件` に中身があるとき）。
+ * どちらも無ければ（未記入）。
+ */
 function renderConditionsRow(node: ExperimentNode, tree: TreeModel, snapshot: ProjectSnapshot): string {
-  if (node.meta.kinds.conditions === "text") return `### 条件\n${bodyOrBlank(node.sections.conditions)}`;
-  return renderConditions(node, tree, snapshot);
+  const text = node.sections.conditions.trim();
+  if (!showConfigBlock(node)) return `### 条件\n${bodyOrBlank(text)}`;
+  const config = renderConditions(node, tree, snapshot);
+  return text === "" ? config : `${config}\n\n${text}`;
 }
 
-/** 欄 1 つ分。判断（rationale）は見出しの下に出すので、ここでは何も出さない。 */
+/** 欄 1 つ分。判断（rationale）は見出しの下に出すので、ここでは何も出さない。足した欄は中身があるときだけ。 */
 function renderRow(row: string, node: ExperimentNode, tree: TreeModel, snapshot: ProjectSnapshot): string | null {
   if (!isRowKey(row)) {
-    const content = node.sections.extra.find((item) => item.label === row)?.content ?? "";
-    return `### ${row}\n${bodyOrBlank(content)}`;
+    const content = (node.sections.extra.find((item) => item.label === row)?.content ?? "").trim();
+    return content === "" ? null : `### ${row}\n${content}`;
   }
   switch (row) {
     case "rationale":
@@ -301,7 +319,7 @@ function renderRow(row: string, node: ExperimentNode, tree: TreeModel, snapshot:
 function renderNode(node: ExperimentNode, tree: TreeModel, snapshot: ProjectSnapshot): string {
   if (node.meta.type === "issue") return renderIssue(node);
   if (node.meta.type === "start") return renderStart(node);
-  const rows = visibleRows(node).flatMap((row) => renderRow(row, node, tree, snapshot) ?? []);
+  const rows = exportRows(node).flatMap((row) => renderRow(row, node, tree, snapshot) ?? []);
   return [renderHeader(node), ...rows].join("\n\n");
 }
 

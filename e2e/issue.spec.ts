@@ -3,7 +3,7 @@
  * issue を書くときはゲートなし、実験を作るときだけゲート（issue から作るときは issue の親の実験）。
  */
 import { expect, test, type Page } from "@playwright/test";
-import { addRun, card, closeOpenCard, debtCount, dialog, openPage, openSample, selectNode } from "./helpers";
+import { addRun, card, closeOpenCard, debtCount, dialog, openPage, openSample, selectNode, textField } from "./helpers";
 
 const plus = (page: Page, id: string) => page.locator(`[data-add-child="${id}"]`);
 
@@ -64,8 +64,8 @@ test("issue から作った実験の条件は、issue の親の実験と比べ�
 test("closes の実験に考察を書いて考察済みにすると、issue が「0005 で解決」になる。開き直すと開いたまま", async ({ page }) => {
   await experimentFromIssue(page, "0004", "IUPAC名だけの評価セット", "iupac-only");
   await addRun(page, "0005");
-  await page.locator("#field-gap").fill("思ったほど差は無かった");
-  await page.locator("#field-discussion").fill("IUPAC 名だけが弱いわけではない");
+  await (await textField(page, "gap")).fill("思ったほど差は無かった");
+  await (await textField(page, "discussion")).fill("IUPAC 名だけが弱いわけではない");
   await page.locator("#field-discussion").blur();
   await expect(page.locator(".status-step.is-current")).toContainText("考察済み");
   await closeOpenCard(page);
@@ -76,7 +76,7 @@ test("closes の実験に考察を書いて考察済みにすると、issue が�
   await page.getByRole("button", { name: "開き直す" }).click();
   await expect(page.locator(".issue-state")).toHaveText("未解決");
   await selectNode(page, "0005");
-  await page.locator("#field-discussion").fill("IUPAC 名だけが弱いわけではない（追記）");
+  await (await textField(page, "discussion")).fill("IUPAC 名だけが弱いわけではない（追記）");
   await page.locator("#field-discussion").blur();
   await page.waitForTimeout(600);
   await closeOpenCard(page);

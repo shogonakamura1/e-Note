@@ -4,19 +4,7 @@
  * __enoteMock.addRun で予測がロックされる ／ ズレと考察を書くと考察済みになりゲートが出なくなる
  */
 import { expect, test } from "@playwright/test";
-import {
-  addRun,
-  debtCount,
-  dialog,
-  exportsOf,
-  fillCreateForm,
-  openSample,
-  savedSection,
-  selectNode,
-  card,
-  closeOpenCard,
-  openPage,
-} from "./helpers";
+import { addRun, card, closeOpenCard, debtCount, dialog, exportsOf, fillCreateForm, openPage, openSample, savedSection, selectNode, textField } from "./helpers";
 
 test.beforeEach(async ({ page }) => {
   await openSample(page);
@@ -95,7 +83,7 @@ test("変更キーが 2 つあるノードは対照チェックの警告が出�
 
 test("結果が届くと予測がロックされ、日付印が押されて書き換えられなくなる", async ({ page }) => {
   await selectNode(page, "0003");
-  const prediction = page.locator("#field-prediction");
+  const prediction = await textField(page, "prediction");
   await expect(prediction).toBeEditable();
   await expect(page.locator(".date-stamp")).toHaveCount(0);
 
@@ -124,8 +112,8 @@ test("予測を書かないまま結果が入ると「予測なし」の角印�
 
 test("予測とのズレと考察を書くと考察済みになり、子を作るときにゲートが出ない", async ({ page }) => {
   await selectNode(page, "0002");
-  await page.locator("#field-gap").fill("0.68 で予測（0.65）より少し上。外れ方は小さい");
-  await page.locator("#field-discussion").fill("リスト形式で、複数化合物の取りこぼしが減ったと考える");
+  await (await textField(page, "gap")).fill("0.68 で予測（0.65）より少し上。外れ方は小さい");
+  await (await textField(page, "discussion")).fill("リスト形式で、複数化合物の取りこぼしが減ったと考える");
   await page.locator("#field-discussion").blur();
 
   await expect(page.locator(".status-step.is-current")).toContainText("考察済み");
@@ -153,7 +141,7 @@ test("書き出す前に、経路上で考察が空のノードを朱で並べ�
 
 test("入力が止まると保存され、ノードを切り替えても入力は失われない", async ({ page }) => {
   await selectNode(page, "0003");
-  await page.locator("#field-question").fill("temperature を下げると seed 間の分散は半分以下になるか。");
+  await (await textField(page, "question")).fill("temperature を下げると seed 間の分散は半分以下になるか。");
   await selectNode(page, "0001");
   await selectNode(page, "0003");
   await expect(page.locator("#field-question")).toHaveValue("temperature を下げると seed 間の分散は半分以下になるか。");

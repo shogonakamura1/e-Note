@@ -3,7 +3,7 @@
  * キャンバスに奪われないこと、重ならない配置、キーボード移動、概要の中身。
  */
 import { expect, test, type Page } from "@playwright/test";
-import { addRun, card, closeOpenCard, openPage, openSample, selectNode, tryOpenCard } from "./helpers";
+import { addRun, card, closeOpenCard, openPage, openSample, selectNode, textField, tryOpenCard } from "./helpers";
 
 interface Rect {
   id: string;
@@ -310,7 +310,7 @@ test("閉じたカードの概要に、親から変えたキーと値・問い�
 
 test("開いたカードの中で書いている途中に外部の更新や並べ直しが起きても、入力とフォーカスは途切れない", async ({ page }) => {
   await selectNode(page, "0003");
-  const field = page.locator("#field-gap");
+  const field = await textField(page, "gap");
   await field.click();
   await page.keyboard.type("書きかけ");
   // 並べ直し・スナップショットの更新のあいだに一瞬でもフォーカスが外れたら数える

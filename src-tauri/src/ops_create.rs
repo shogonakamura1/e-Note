@@ -67,8 +67,13 @@ pub fn create_node(root: &Path, input: &CreateNodeInput, now: &str) -> AppResult
         NodeType::Issue => None,
     };
     let closes = input.closes && parent.is_some_and(|p| p.meta.is_issue());
-    // 欄の並びは、ゲートを持つノード（＝条件を比べる相手のいちばん近い実験）から写す。出発点の下・親なしは既定
-    let layout = carrier.map(|c| Layout::of(&c.meta)).unwrap_or_default();
+    // 欄の並びは、ゲートを持つノード（＝条件を比べる相手のいちばん近い実験）から写す。
+    // 写す相手がいない実験（出発点の下・親なし）は、欄を空で始める（種類は「まだ選んでいない」）
+    let layout = match (new.node_type, carrier) {
+        (NodeType::Experiment, Some(c)) => Layout::of(&c.meta),
+        (NodeType::Experiment, None) => Layout::for_new_node(),
+        (NodeType::Issue | NodeType::Start, _) => Layout::default(),
+    };
     let node_md = render_node_md(
         &id,
         &new,

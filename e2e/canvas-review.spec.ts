@@ -3,7 +3,7 @@
  * 画面に収まる寄せ直し、開いたあとのフォーカス、外部での並び替え中の入力。
  */
 import { expect, test, type Page } from "@playwright/test";
-import { card, dialog, openPage, openSample, selectNode } from "./helpers";
+import { card, dialog, openPage, openSample, selectNode, textField } from "./helpers";
 
 interface ReviewMock {
   breakNode(id: string): Promise<void>;
@@ -48,7 +48,7 @@ test.beforeEach(async ({ page }) => {
 
 test("書きかけのノードが外部の変更で一時的に読めなくなっても、下書きは残り、戻ったらカードが開き直す", async ({ page }) => {
   await selectNode(page, "0003");
-  await page.locator("#field-gap").click();
+  await (await textField(page, "gap")).click();
   await page.keyboard.type("自動保存の前の書きかけ");
   await breakNode(page, "0003");
 
@@ -122,7 +122,7 @@ test("Enter でカードを開くと、フォーカスは開いたカードの�
 
 test("外部で parent が書き換わって並び順が変わっても、開いたカードの入力欄からフォーカスが外れない", async ({ page }) => {
   await selectNode(page, "0003");
-  const field = page.locator("#field-gap");
+  const field = await textField(page, "gap");
   await field.click();
   await page.keyboard.type("並び替えの最中");
   await field.evaluate((el) => {

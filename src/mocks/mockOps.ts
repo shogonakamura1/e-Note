@@ -11,6 +11,7 @@ import type {
   NodeStatus,
   SectionKey,
 } from "../lib/types";
+import { NEW_NODE_KINDS } from "../lib/types";
 import { ROOT_CONFIG_SKELETON, trimBlankLines, type MockNode } from "./fixtures";
 import { MiniYamlError, parseMiniYaml } from "./miniYaml";
 import { fail } from "./mockError";
@@ -119,12 +120,14 @@ const INITIAL_STATUS: Readonly<Record<CreateNodeInput["nodeType"], NodeStatus>> 
 
 /**
  * 新しい実験の欄の並び：比較相手（issue を飛ばして、いちばん近い実験か出発点）が実験なら、その rows / hidden / kinds を写す。
- * 出発点の下・親のない実験・issue と出発点は既定。
+ * 引き継ぐ相手が無い実験（出発点の下・親のない実験）は既定の並びで、種類は NEW_NODE_KINDS（条件・結果とも none）。
+ * issue と出発点は既定（欄を使わない）。
  */
 function newLayout(nodes: readonly MockNode[], input: CreateNodeInput): NodeLayout {
-  if (input.nodeType !== "experiment" || input.parentId === null) return defaultLayout();
-  const source = configHolder(nodes, input.parentId);
-  if (source === null || source.meta.type !== "experiment") return defaultLayout();
+  if (input.nodeType !== "experiment") return defaultLayout();
+  const source = input.parentId === null ? null : configHolder(nodes, input.parentId);
+  // 引き継ぐ相手が無い実験は、条件と結果の欄を空（none）にして＋から選んでもらう
+  if (source === null || source.meta.type !== "experiment") return { ...defaultLayout(), kinds: { ...NEW_NODE_KINDS } };
   const { rows, hidden, kinds } = source.meta;
   return { rows: [...rows], hidden: [...hidden], kinds: { ...kinds } };
 }

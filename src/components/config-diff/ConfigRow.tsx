@@ -3,7 +3,6 @@
  * diff・対照チェック・必須キーの判定は src/lib/configDiff の結果をそのまま使う。
  */
 import { useMemo, useState } from "react";
-import type { ReactNode } from "react";
 import { findMissingRequired, flattenConfig, formatConfigValue, type ConfigDiffResult } from "../../lib/configDiff";
 import type { ExperimentNode, ProjectSnapshot } from "../../lib/types";
 import { OrphanNotes } from "../node-page/OrphanNotes";
@@ -22,8 +21,6 @@ export interface ConfigRowProps {
   template: ProjectSnapshot["template"];
   onSaveConfig: (content: string) => Promise<void>;
   onSaveReason: (value: string) => Promise<void>;
-  /** 欄の操作（PageRow の tools）。 */
-  tools?: ReactNode;
 }
 
 interface DiffViewProps {
@@ -104,7 +101,13 @@ function ConfigSlip({ node, base, diff }: ConfigSlipProps) {
   return <Listing node={node} />;
 }
 
-export function ConfigRow({ node, base, viaIssue, diff, template, onSaveConfig, onSaveReason, tools }: ConfigRowProps) {
+export type ConfigBlockProps = ConfigRowProps & {
+  /** ブロックを外す（ノードのページの条件の欄で使う。出発点のページでは外さない）。 */
+  onRemove?: () => void;
+};
+
+/** 条件の差分のブロック（config.yaml と比較相手との差分・対照チェック・必須キー・編集）。 */
+export function ConfigBlock({ node, base, viaIssue, diff, template, onSaveConfig, onSaveReason, onRemove }: ConfigBlockProps) {
   const [editing, setEditing] = useState(false);
   const missing = useMemo(() => findMissingRequired(node.config, template), [node.config, template]);
 
@@ -117,7 +120,7 @@ export function ConfigRow({ node, base, viaIssue, diff, template, onSaveConfig, 
           : `config.yaml　親 ${base.id} との差分`
       : "config.yaml";
   return (
-    <PageRow label="条件" voice="slip" note={diff ? `変更 ${diff.countedChangeCount} キー` : null} tools={tools}>
+    <div className="block block--config">
       {diff?.needsControlReason ? (
         <ControlCheckBand diff={diff} reason={node.meta.diffOverrideReason} onSave={onSaveReason} />
       ) : null}
@@ -133,9 +136,16 @@ export function ConfigRow({ node, base, viaIssue, diff, template, onSaveConfig, 
         <div className="slip__caption">
           <span>{caption}</span>
           {!editing ? (
-            <button type="button" className="slip__action" onClick={() => setEditing(true)}>
-              config.yaml を編集
-            </button>
+            <span className="slip__actions">
+              <button type="button" className="slip__action" onClick={() => setEditing(true)}>
+                config.yaml を編集
+              </button>
+              {onRemove ? (
+                <button type="button" className="slip__action block__remove" aria-label="条件の差分のブロックを外す" title="ブロックを外す（config.yaml は消さない）" onClick={onRemove}>
+                  ×
+                </button>
+              ) : null}
+            </span>
           ) : null}
         </div>
         {editing ? (
@@ -150,6 +160,16 @@ export function ConfigRow({ node, base, viaIssue, diff, template, onSaveConfig, 
         )}
       </div>
       <OrphanNotes field="config.yaml" />
+    </div>
+  );
+}
+
+/** 条件の欄（出発点のページ）：条件の差分のブロックだけ。 */
+export function ConfigRow(props: ConfigRowProps) {
+  const { diff } = props;
+  return (
+    <PageRow label="条件" voice="slip" note={diff ? `変更 ${diff.countedChangeCount} キー` : null}>
+      <ConfigBlock {...props} />
     </PageRow>
   );
 }
