@@ -33,6 +33,7 @@ fn input(parent: Option<&str>, node_type: &str, slug: &str) -> CreateNodeInput {
         },
         parent_skip: None,
         closes: false,
+        config_from: None,
     }
 }
 

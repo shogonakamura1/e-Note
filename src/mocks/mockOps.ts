@@ -82,6 +82,16 @@ function checkParent(nodes: readonly MockNode[], input: CreateNodeInput): MockNo
   return parent;
 }
 
+/** 新しい出発点（親のない実験）の config のコピー元。Rust の config_source_for_root と同じ規則。 */
+function configSourceForRoot(nodes: readonly MockNode[], input: CreateNodeInput): MockNode | null {
+  if (input.configFrom === null) return null;
+  if (input.nodeType === "issue") fail("invalid_input", "issue には config.yaml がありません。");
+  if (input.parentId !== null) fail("invalid_input", "親のある実験は、親の config.yaml をコピーします。");
+  const source = findNode(nodes, input.configFrom);
+  if (source.meta.type === "issue") fail("invalid_input", "issue は config.yaml のコピー元にできません。");
+  return source;
+}
+
 function newMeta(id: string, title: string, input: CreateNodeInput, parent: MockNode | null, now: string): NodeMeta {
   const isIssue = input.nodeType === "issue";
   return {
@@ -112,13 +122,14 @@ export function createNodeOp(nodes: readonly MockNode[], input: CreateNodeInput)
   const isIssue = input.nodeType === "issue";
   if (!isIssue && input.rationale.trim() === "") fail("invalid_input", "次の判断（なぜこのノードを作るか）を書いてください。");
   checkParent(nodes, input);
+  const rootSource = configSourceForRoot(nodes, input);
   const now = nowRfc3339();
   // issue を書くときはゲートをかけない
   const withSkip = isIssue ? nodes.slice() : applyGateSkip(nodes.slice(), input, now);
   const parent = input.parentId === null ? null : findNode(withSkip, input.parentId);
   const id = nextId(withSkip);
-  // config はいちばん近い祖先の実験（issue を飛ばす）からコピー。無ければ雛形
-  const source = isIssue ? null : gateCarrier(withSkip, input.parentId);
+  // config はいちばん近い祖先の実験（issue を飛ばす）からコピー。新しい出発点は選んだ実験から。無ければ雛形
+  const source = isIssue ? null : (rootSource ?? gateCarrier(withSkip, input.parentId));
   const configRaw = isIssue ? null : source ? source.configRaw : ROOT_CONFIG_SKELETON;
   const node: MockNode = {
     dirName: `${id}-${input.slug}`,

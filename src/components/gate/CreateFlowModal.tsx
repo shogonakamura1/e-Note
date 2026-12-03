@@ -50,6 +50,8 @@ interface FlowModalProps {
   carrier: ExperimentNode | null;
   debtCount: number;
   rootLabel: string;
+  /** 新しい出発点で config.yaml をコピーできる実験（新しい順）。 */
+  configSources: readonly ExperimentNode[];
 }
 
 interface IssueFlowProps {
@@ -73,6 +75,7 @@ function IssueFlow({ root, parent }: IssueFlowProps) {
         body: values.body,
         parentSkip: null,
         closes: false,
+        configFrom: null,
       });
       useProjectStore.getState().applySnapshot(result.snapshot);
       closeCreateFlow();
@@ -91,7 +94,7 @@ function IssueFlow({ root, parent }: IssueFlowProps) {
 }
 
 /** 実験を作る。ゲートを持つノード（carrier）の gate が required ならゲート → スキップ → フォーム。 */
-function ExperimentFlow({ root, flow, parent, carrier, debtCount, rootLabel }: FlowModalProps) {
+function ExperimentFlow({ root, flow, parent, carrier, debtCount, rootLabel, configSources }: FlowModalProps) {
   const [submitting, setSubmitting] = useState(false);
   const submit = async (values: CreateFormValues) => {
     setSubmitting(true);
@@ -105,6 +108,7 @@ function ExperimentFlow({ root, flow, parent, carrier, debtCount, rootLabel }: F
         body: "",
         parentSkip: flow.parentSkip,
         closes: values.closes,
+        configFrom: values.configFrom,
       });
       useProjectStore.getState().applySnapshot(result.snapshot, result.nodeId);
       closeCreateFlow({ restore: false });
@@ -148,6 +152,7 @@ function ExperimentFlow({ root, flow, parent, carrier, debtCount, rootLabel }: F
         parentSkip={flow.parentSkip}
         submitting={submitting}
         rootLabel={rootLabel}
+        configSources={configSources}
         onCancel={() => closeCreateFlow()}
         onSubmit={(v) => void submit(v)}
       />
@@ -173,8 +178,12 @@ export function CreateFlowModal() {
   }, [lost]);
 
   if (!flow || !derived || root === null || lost) return null;
-  // ノードがあるプロジェクトで親なしに作るのは「新しいルート」。0 件なら「最初のノード」
-  const rootLabel = derived.tree.order.length === 0 ? "最初のノードを作る" : "新しいルートを作る";
+  // ノードがあるプロジェクトで親なしに作るのは「新しい出発点」。0 件なら「最初のノード」
+  const rootLabel = derived.tree.order.length === 0 ? "最初のノードを作る" : "新しい出発点を作る";
+  const configSources = derived.tree.order
+    .map((id) => derived.byId.get(id))
+    .filter((n): n is ExperimentNode => n !== undefined && n.meta.type === "experiment")
+    .sort((a, b) => b.id.localeCompare(a.id));
   if (flow.kind === "issue") return <IssueFlow root={root} parent={parent} />;
   return (
     <ExperimentFlow
@@ -184,6 +193,7 @@ export function CreateFlowModal() {
       carrier={carrier}
       debtCount={derived.debtNodes.length}
       rootLabel={rootLabel}
+      configSources={configSources}
     />
   );
 }

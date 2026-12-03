@@ -433,6 +433,9 @@ pub struct CreateNodeInput {
     /// experiment で親が issue のときだけ意味を持つ。
     #[serde(default)]
     pub closes: bool,
+    /// 親を持たない experiment（新しい出発点）だけ。config.yaml をこの実験からコピーする（無ければ雛形）。
+    #[serde(default)]
+    pub config_from: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

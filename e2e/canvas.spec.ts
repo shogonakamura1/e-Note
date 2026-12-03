@@ -60,7 +60,7 @@ interface Box {
   height: number;
 }
 
-/** キャンバスと、並んでいるカード全体の画面上の矩形。 */
+/** キャンバスと、並んでいるカード（と新しい出発点の枠）全体の画面上の矩形。 */
 async function treeAndCanvas(page: Page): Promise<{ canvas: Box; tree: Box }> {
   return page.evaluate(() => {
     const c = document.querySelector(".canvas")?.getBoundingClientRect();
@@ -69,7 +69,8 @@ async function treeAndCanvas(page: Page): Promise<{ canvas: Box; tree: Box }> {
     let top = Infinity;
     let right = -Infinity;
     let bottom = -Infinity;
-    for (const el of document.querySelectorAll(".react-flow__node")) {
+    // 「全体」はカードと、木の下の「新しい出発点」の枠
+    for (const el of document.querySelectorAll(".react-flow__node, .new-root-slot")) {
       const r = el.getBoundingClientRect();
       left = Math.min(left, r.left);
       top = Math.min(top, r.top);

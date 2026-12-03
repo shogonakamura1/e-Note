@@ -69,7 +69,7 @@ export function ProjectMenu({ name, root }: ProjectMenuProps) {
               void startCreateExperiment(null);
             }}
           >
-            新しいルートを作る
+            新しい出発点を作る
           </button>
           <button
             type="button"

@@ -17,6 +17,7 @@ const childInput = {
   rationale: "例示で上がるか",
   body: "",
   closes: false,
+  configFrom: null,
 };
 
 const issueInput = {
@@ -27,6 +28,7 @@ const issueInput = {
   body: "例示を足したら複数化合物でも取りこぼさないか",
   parentSkip: null,
   closes: false,
+  configFrom: null,
 };
 
 describe("モックの初期データ（samples/llm-prompt-study と同じ）", () => {
@@ -86,6 +88,28 @@ describe("モックの createNode", () => {
     });
     expect(node(snapshot, "0002").gate).toBe("deferred");
     await expect(backend.createNode(SAMPLE_ROOT, { ...childInput, slug: "second", parentId: "0002", parentSkip: null })).resolves.toBeTruthy();
+  });
+});
+
+describe("モックの新しい出発点（親のない実験）", () => {
+  it("選んだ実験の config をコピーし、その実験のゲートはかけない", async () => {
+    const backend = createMockBackend();
+    await backend.openProject(SAMPLE_ROOT);
+    const { snapshot, nodeId } = await backend.createNode(SAMPLE_ROOT, { ...childInput, parentId: null, parentSkip: null, configFrom: "0002" });
+    expect(node(snapshot, nodeId).meta.parent).toBeNull();
+    expect(node(snapshot, nodeId).configRaw).toBe(node(snapshot, "0002").configRaw);
+    expect(node(snapshot, "0002").meta.skip).toBeNull();
+  });
+
+  it("親があるとき・issue をコピー元にしたときは invalid_input", async () => {
+    const backend = createMockBackend();
+    await backend.openProject(SAMPLE_ROOT);
+    await expect(
+      backend.createNode(SAMPLE_ROOT, { ...childInput, parentId: "0001", parentSkip: null, configFrom: "0002" }),
+    ).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(
+      backend.createNode(SAMPLE_ROOT, { ...childInput, parentId: null, parentSkip: null, configFrom: "0004" }),
+    ).rejects.toMatchObject({ code: "invalid_input" });
   });
 });
 

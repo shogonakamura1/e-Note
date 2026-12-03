@@ -226,6 +226,11 @@ export interface CreateNodeInput {
   parentSkip: ParentSkipInput | null;
   /** experiment で親が issue のときだけ意味を持つ（`NodeMeta.closes`）。それ以外は false を送る。 */
   closes: boolean;
+  /**
+   * 親を持たない experiment（新しい出発点）だけ。config.yaml をこの実験からコピーする。null なら雛形。
+   * 親があるとき・issue を作るとき・コピー元が issue のときは invalid_input。コピー元のゲートは見ない。
+   */
+  configFrom: string | null;
 }
 
 export interface CreateNodeResult {

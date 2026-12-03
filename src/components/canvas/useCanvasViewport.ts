@@ -11,8 +11,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react"
 import type { RefObject } from "react";
 import type { CardSize, TreePosition } from "../../lib/tree";
 import type { MeasuredSize } from "./cardSizeStore";
-import { VIEW_MARGIN, type ViewSize } from "./canvasModel";
-import { MIN_ZOOM_FLOOR, clampViewport, treeBounds, viewLimits, type ViewLimits, type Viewport } from "./viewLimits";
+import { VIEW_MARGIN, contentBounds, type ViewSize } from "./canvasModel";
+import { MIN_ZOOM_FLOOR, clampViewport, viewLimits, type ViewLimits, type Viewport } from "./viewLimits";
 
 const MOVE_MS = 260;
 
@@ -38,7 +38,7 @@ interface ViewportInput {
 }
 
 function limitsOf(input: Pick<ViewportInput, "layout" | "sizeOf" | "view">): ViewLimits {
-  return viewLimits(treeBounds(input.layout, input.sizeOf), input.view);
+  return viewLimits(contentBounds(input.layout, input.sizeOf), input.view);
 }
 
 /**
@@ -123,7 +123,7 @@ export function useCanvasViewport(input: ViewportInput): CanvasViewport {
 
   const fitAll = useCallback(() => {
     const { layout, sizeOf, view } = latest.current;
-    const b = treeBounds(layout, sizeOf);
+    const b = contentBounds(layout, sizeOf);
     if (b === null || view.width === 0) return;
     const fit = Math.min((view.width - VIEW_MARGIN * 2) / b.width, (view.height - VIEW_MARGIN * 2) / b.height);
     const zoom = Math.max(MIN_ZOOM_FLOOR, Math.min(1, fit));
