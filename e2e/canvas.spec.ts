@@ -53,6 +53,44 @@ async function emptyPoint(page: Page): Promise<{ x: number; y: number }> {
   return point;
 }
 
+interface Box {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** キャンバスと、並んでいるカード全体の画面上の矩形。 */
+async function treeAndCanvas(page: Page): Promise<{ canvas: Box; tree: Box }> {
+  return page.evaluate(() => {
+    const c = document.querySelector(".canvas")?.getBoundingClientRect();
+    if (!c) throw new Error("no canvas");
+    let left = Infinity;
+    let top = Infinity;
+    let right = -Infinity;
+    let bottom = -Infinity;
+    for (const el of document.querySelectorAll(".react-flow__node")) {
+      const r = el.getBoundingClientRect();
+      left = Math.min(left, r.left);
+      top = Math.min(top, r.top);
+      right = Math.max(right, r.right);
+      bottom = Math.max(bottom, r.bottom);
+    }
+    return {
+      canvas: { left: c.left, top: c.top, width: c.width, height: c.height },
+      tree: { left, top, width: right - left, height: bottom - top },
+    };
+  });
+}
+
+async function dragPane(page: Page, dx: number, dy: number): Promise<void> {
+  const p = await emptyPoint(page);
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.down();
+  await page.mouse.move(p.x + dx, p.y + dy, { steps: 5 });
+  await page.mouse.up();
+}
+
 test.beforeEach(async ({ page }) => {
   await openSample(page);
 });
@@ -148,6 +186,69 @@ test("長いタイトルは切らずに折り返す（開いたカードの欄�
   const title = card(page, "0002").locator(".closed-card__title");
   await expect(title).toHaveText(long);
   expect(await title.evaluate(fits)).toBe(true);
+});
+
+for (const size of [
+  { width: 1440, height: 900 },
+  { width: 820, height: 620 },
+]) {
+  test(`縮小は、木の全体が画面の半分くらいに見えるところまで。そのとき木は真ん中に来る（${size.width}×${size.height}）`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.locator(".canvas.is-settled").waitFor();
+    const p = await emptyPoint(page);
+    await page.mouse.move(p.x, p.y);
+    for (let i = 0; i < 15; i += 1) await page.mouse.wheel(0, 400);
+    const { canvas, tree } = await treeAndCanvas(page);
+    const fill = Math.max(tree.width / canvas.width, tree.height / canvas.height);
+    expect(fill).toBeGreaterThan(0.45);
+    expect(fill).toBeLessThan(0.55);
+    expect(Math.abs(tree.left + tree.width / 2 - (canvas.left + canvas.width / 2))).toBeLessThan(canvas.width * 0.03);
+    expect(Math.abs(tree.top + tree.height / 2 - (canvas.top + canvas.height / 2))).toBeLessThan(canvas.height * 0.03);
+  });
+}
+
+test("木から離れた何もない所までは動かせない（木の端は画面の真ん中より外へ出ない）", async ({ page }) => {
+  const moves: Array<[number, number, (c: Box, t: Box) => void]> = [
+    [-700, 0, (c, t) => expect(t.left + t.width).toBeGreaterThanOrEqual(c.left + c.width / 2 - 1)],
+    [700, 0, (c, t) => expect(t.left).toBeLessThanOrEqual(c.left + c.width / 2 + 1)],
+    [0, -500, (c, t) => expect(t.top + t.height).toBeGreaterThanOrEqual(c.top + c.height / 2 - 1)],
+    [0, 500, (c, t) => expect(t.top).toBeLessThanOrEqual(c.top + c.height / 2 + 1)],
+  ];
+  for (const [dx, dy, check] of moves) {
+    for (let i = 0; i < 4; i += 1) await dragPane(page, dx, dy);
+    const { canvas, tree } = await treeAndCanvas(page);
+    check(canvas, tree);
+  }
+});
+
+test("動かしている間だけ、右下に全体の中のどこを見ているかの小さな地図が出る", async ({ page }) => {
+  const map = page.locator(".canvas-minimap");
+  await expect(map).not.toHaveClass(/is-visible/);
+  // カードを開いたときの自動の移動では出さない
+  await card(page, "0002").click();
+  await expect(openPage(page, "0002")).toBeVisible();
+  await page.waitForTimeout(400);
+  await expect(map).not.toHaveClass(/is-visible/);
+  await closeOpenCard(page);
+
+  const p = await emptyPoint(page);
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.down();
+  await page.mouse.move(p.x + 60, p.y - 30, { steps: 4 });
+  await expect(map).toHaveClass(/is-visible/);
+  const { canvas } = await treeAndCanvas(page);
+  const box = await map.boundingBox();
+  if (!box) throw new Error("no minimap");
+  expect(canvas.left + canvas.width - (box.x + box.width)).toBeLessThan(40);
+  expect(canvas.top + canvas.height - (box.y + box.height)).toBeLessThan(40);
+  expect(box.width).toBeLessThan(220);
+  await page.mouse.up();
+  await expect(map).not.toHaveClass(/is-visible/, { timeout: 3000 });
+
+  const q = await emptyPoint(page);
+  await page.mouse.move(q.x, q.y);
+  await page.mouse.wheel(0, -120);
+  await expect(map).toHaveClass(/is-visible/);
 });
 
 test("入力欄で Backspace / Delete を押してもカードは消えず、打った文字だけが消える", async ({ page }) => {
