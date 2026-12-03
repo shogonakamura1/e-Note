@@ -1,10 +1,11 @@
 /**
  * キャンバス（表紙の色）。カードを木の形に自動で並べる（layoutCanvas）。ドラッグ・接続はしない。
- * パン：ドラッグ。ズーム：ホイール（Ctrl なし）／ピンチ（0.4〜1.2 倍）。docs/architecture.md 6.4。
+ * パン：ドラッグ。ズーム：ホイール（Ctrl なし）／ピンチ。docs/architecture.md 6.4。
+ * 縮小は木の全体が画面の約半分に見えるまで、移動は木の周りだけ（viewLimits）。動かしている間は右下に小さな地図。
  *
  * 開いたカードの中の操作を奪わないよう、React Flow のキー操作（削除・選択・パン/ズームの起動キー）は切る。
  */
-import { ReactFlow, ReactFlowProvider, type EdgeTypes, type NodeTypes } from "@xyflow/react";
+import { MiniMap, ReactFlow, ReactFlowProvider, type EdgeTypes, type NodeTypes } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent, RefObject } from "react";
@@ -28,10 +29,13 @@ import {
 } from "./canvasModel";
 import { useCardSizeStore, useCardSizes } from "./cardSizeStore";
 import { useCanvasViewport } from "./useCanvasViewport";
+import { useMoveIndicator } from "./useMoveIndicator";
 import { useSettled } from "./useSettled";
 
 const NODE_TYPES: NodeTypes = { card: CanvasCard };
 const EDGE_TYPES: EdgeTypes = { branch: BranchEdge };
+const MINIMAP_SIZE = { width: 168, height: 112 };
+const minimapNodeClass = (node: CardNode) => (node.data.open ? "is-open" : "");
 
 /** カードの寸法は TS の定数が正。CSS には変数として流し込む（canvas.css）。 */
 const SIZE_VARS = {
@@ -136,7 +140,19 @@ function CanvasFlow() {
   const view = useViewSize(ref);
   const root = useProjectStore((s) => s.snapshot?.root ?? null);
   const { openId, sizes, sizeOf, layout, flow, allMeasured, parentOf } = useFlowModel(root, view);
-  const { ensureVisible } = useCanvasViewport({ root, openId, layout, sizeOf, sizes, allMeasured, view, parentOf, containerRef: ref });
+  const move = useMoveIndicator();
+  const { ensureVisible, limits } = useCanvasViewport({
+    root,
+    openId,
+    layout,
+    sizeOf,
+    sizes,
+    allMeasured,
+    view,
+    parentOf,
+    containerRef: ref,
+    userMoving: move.moving,
+  });
   const tools = useMemo(() => ({ ensureVisible }), [ensureVisible]);
   const settled = useSettled(allMeasured);
   const pane = usePaneClickToClose();
@@ -181,11 +197,25 @@ function CanvasFlow() {
           zoomOnScroll
           zoomOnPinch
           zoomOnDoubleClick={false}
-          minZoom={0.4}
-          maxZoom={1.2}
+          minZoom={limits.minZoom}
+          maxZoom={limits.maxZoom}
+          translateExtent={limits.translateExtent}
+          onMoveStart={move.onMoveStart}
+          onMoveEnd={move.onMoveEnd}
           onPaneClick={pane.onPaneClick}
           aria-label="実験の木"
-        />
+        >
+          <MiniMap<CardNode>
+            className={`canvas-minimap ${move.visible ? "is-visible" : ""}`}
+            position="bottom-right"
+            style={MINIMAP_SIZE}
+            nodeClassName={minimapNodeClass}
+            nodeBorderRadius={6}
+            maskStrokeWidth={1.5}
+            offsetScale={8}
+            ariaLabel="全体の中で見ている場所"
+          />
+        </ReactFlow>
       </CanvasContext.Provider>
     </div>
   );

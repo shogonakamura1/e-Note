@@ -1,18 +1,19 @@
 /**
  * キャンバスのビューポートの決め方（docs/architecture.md 6.4）。
- * - カードを開いていない最初の表示：全体が収まる倍率（最大等倍、最小 0.4）で左上から
+ * - カードを開いていない最初の表示：全体が収まる倍率（最大等倍）で左上から
+ * - 拡大縮小と移動の範囲は木の大きさで決める（viewLimits）。範囲が変わって外に出たら、いちばん近い中の位置へ戻す
  * - カードを開いたら：開いた大きさが測れてから、そのカードが画面に収まるよう**等倍**で寄せる
  * - フォーカスしたカードが画面の外なら、いまの倍率のまま見える位置まで寄せる
  * 動きは transform（ビューポートの移動）だけ。prefers-reduced-motion では動かさずに移す。
  */
 import { useReactFlow } from "@xyflow/react";
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import type { RefObject } from "react";
 import type { CardSize, TreePosition } from "../../lib/tree";
 import type { MeasuredSize } from "./cardSizeStore";
 import { VIEW_MARGIN, type ViewSize } from "./canvasModel";
+import { MIN_ZOOM_FLOOR, clampViewport, treeBounds, viewLimits, type ViewLimits, type Viewport } from "./viewLimits";
 
-const MIN_ZOOM = 0.4;
 const MOVE_MS = 260;
 
 function reducedMotion(): boolean {
@@ -32,21 +33,12 @@ interface ViewportInput {
   /** 表示上の親（開いたカードの左に親が見えるよう寄せるため）。 */
   parentOf: (id: string) => string | null;
   containerRef: RefObject<HTMLElement | null>;
+  /** 人がドラッグ・ホイールで動かしている最中か（そのあいだは範囲へ戻す動きを入れない）。 */
+  userMoving: RefObject<boolean>;
 }
 
-function bounds(layout: ReadonlyMap<string, TreePosition>, sizeOf: (id: string) => CardSize) {
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const [id, p] of layout) {
-    const s = sizeOf(id);
-    minX = Math.min(minX, p.x);
-    minY = Math.min(minY, p.y);
-    maxX = Math.max(maxX, p.x + s.width);
-    maxY = Math.max(maxY, p.y + s.height);
-  }
-  return { minX, minY, width: maxX - minX, height: maxY - minY };
+function limitsOf(input: Pick<ViewportInput, "layout" | "sizeOf" | "view">): ViewLimits {
+  return viewLimits(treeBounds(input.layout, input.sizeOf), input.view);
 }
 
 /**
@@ -77,6 +69,8 @@ export function openCardTop(pos: TreePosition, size: CardSize, view: ViewSize, p
 export interface CanvasViewport {
   /** カードが画面の外なら、いまの倍率のまま見える位置まで寄せる。 */
   ensureVisible: (id: string) => void;
+  /** いまの木と画面での拡大縮小・移動の範囲（React Flow に渡す）。 */
+  limits: ViewLimits;
 }
 
 /** 開いたカードが画面（余白の内側ではなく、画面そのもの）からはみ出しているか。 */
@@ -103,6 +97,15 @@ export function useCanvasViewport(input: ViewportInput): CanvasViewport {
   useLayoutEffect(() => {
     latest.current = input;
   });
+  /** 範囲の内側に収めてから移す（範囲の外の位置に置くと、次に触ったときに飛ぶため）。 */
+  const moveTo = useCallback(
+    (vp: Viewport, ms: number) => {
+      const target = clampViewport(vp, limitsOf(latest.current), latest.current.view);
+      movingUntil.current = performance.now() + ms + 50;
+      void flow.setViewport(target, { duration: ms });
+    },
+    [flow],
+  );
 
   const frameCard = useCallback(
     (id: string, animate: boolean) => {
@@ -113,21 +116,19 @@ export function useCanvasViewport(input: ViewportInput): CanvasViewport {
       const parentId = parentOf(id);
       const left = openCardLeft(pos, size, view, parentId, layout);
       const top = openCardTop(pos, size, view, parentId === null ? undefined : layout.get(parentId));
-      const ms = animate ? duration() : 0;
-      movingUntil.current = performance.now() + ms + 50;
-      void flow.setViewport({ x: left - pos.x, y: top - pos.y, zoom: 1 }, { duration: ms });
+      moveTo({ x: left - pos.x, y: top - pos.y, zoom: 1 }, animate ? duration() : 0);
     },
-    [flow],
+    [moveTo],
   );
 
   const fitAll = useCallback(() => {
     const { layout, sizeOf, view } = latest.current;
-    if (layout.size === 0 || view.width === 0) return;
-    const b = bounds(layout, sizeOf);
+    const b = treeBounds(layout, sizeOf);
+    if (b === null || view.width === 0) return;
     const fit = Math.min((view.width - VIEW_MARGIN * 2) / b.width, (view.height - VIEW_MARGIN * 2) / b.height);
-    const zoom = Math.max(MIN_ZOOM, Math.min(1, fit));
-    void flow.setViewport({ x: VIEW_MARGIN * 2 - b.minX * zoom, y: VIEW_MARGIN - b.minY * zoom, zoom });
-  }, [flow]);
+    const zoom = Math.max(MIN_ZOOM_FLOOR, Math.min(1, fit));
+    moveTo({ x: VIEW_MARGIN * 2 - b.minX * zoom, y: VIEW_MARGIN - b.minY * zoom, zoom }, 0);
+  }, [moveTo]);
 
   // 最初の表示（プロジェクトごとに 1 回。全カードの大きさが測れてから）
   useEffect(() => {
@@ -191,10 +192,22 @@ export function useCanvasViewport(input: ViewportInput): CanvasViewport {
       const dy = r.top < c.top + VIEW_MARGIN ? c.top + VIEW_MARGIN - r.top : r.bottom > c.bottom - VIEW_MARGIN ? c.bottom - VIEW_MARGIN - r.bottom : 0;
       if (dx === 0 && dy === 0) return;
       const vp = flow.getViewport();
-      void flow.setViewport({ x: vp.x + dx, y: vp.y + dy, zoom: vp.zoom }, { duration: duration() });
+      moveTo({ x: vp.x + dx, y: vp.y + dy, zoom: vp.zoom }, duration());
     },
-    [flow],
+    [flow, moveTo],
   );
 
-  return { ensureVisible };
+  // 範囲が変わったら（カードを閉じて木が縮んだ、画面が狭くなった など）、外に出ていれば中へ戻す。
+  // 人が動かしている最中と、こちらで寄せている最中は触らない（寄せる先はすでに範囲の中）
+  const { layout, sizeOf, view, allMeasured, root, userMoving } = input;
+  const limits = useMemo(() => limitsOf({ layout, sizeOf, view }), [layout, sizeOf, view]);
+  useEffect(() => {
+    if (!allMeasured || root === null || framedRoot.current !== root || userMoving.current) return;
+    if (performance.now() < movingUntil.current) return;
+    const vp = flow.getViewport();
+    const next = clampViewport(vp, limits, view);
+    if (next !== vp) void flow.setViewport(next, { duration: duration() });
+  }, [flow, limits, view, allMeasured, root, userMoving]);
+
+  return { ensureVisible, limits };
 }

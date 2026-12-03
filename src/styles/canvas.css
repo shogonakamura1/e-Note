@@ -665,3 +665,38 @@
   color: var(--ink-faint);
   font-size: var(--text-xs);
 }
+
+/* ---- 全体の中で見ている場所（人が動かしている間だけ。触れない表示だけの地図） ---- */
+.canvas .canvas-minimap {
+  --xy-minimap-background-color: var(--cover-raised);
+  --xy-minimap-mask-background-color: rgb(10 16 14 / 0.6);
+  --xy-minimap-mask-stroke-color: var(--cover-ink);
+  --xy-minimap-node-background-color: var(--cover-ink-quiet);
+  margin: 12px;
+  overflow: hidden;
+  border: 1px solid var(--cover-line);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.3);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(4px);
+  transition:
+    opacity var(--duration-normal) var(--ease-out-expo),
+    transform var(--duration-normal) var(--ease-out-expo);
+}
+
+.canvas .canvas-minimap.is-visible {
+  opacity: 1;
+  transform: none;
+}
+
+.canvas .canvas-minimap .react-flow__minimap-node.is-open {
+  fill: var(--paper);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas .canvas-minimap {
+    transform: none;
+    transition: none;
+  }
+}
