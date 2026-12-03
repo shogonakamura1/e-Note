@@ -2,7 +2,8 @@
 name = "e-note"
 version = "0.1.0"
 description = "実験の判断過程を記録するデスクトップアプリ"
-authors = ["e-Note"]
+authors = ["e-Note contributors"]
+license = "MIT"
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
