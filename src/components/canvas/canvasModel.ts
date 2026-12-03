@@ -6,6 +6,7 @@ import type { Edge, Node } from "@xyflow/react";
 import type { ConfigDiffResult } from "../../lib/configDiff";
 import { layoutCanvas, type CardSize, type TreeModel, type TreePosition } from "../../lib/tree";
 import type { MeasuredSize } from "./cardSizeStore";
+import { treeBounds, type TreeRect } from "./viewLimits";
 
 /** 閉じたカードの幅（固定）。 */
 export const CLOSED_CARD_WIDTH = 288;
@@ -22,6 +23,26 @@ export const ROW_GAP = 20;
 export const ROOT_GAP = 44;
 /** エッジをつなぐ高さ（カードの上端から。タイトルの行の高さ）。 */
 export const HANDLE_TOP = 22;
+/** 木の下に置く「新しい出発点」の枠の大きさ。 */
+export const NEW_ROOT_SLOT: CardSize = { width: CLOSED_CARD_WIDTH, height: 52 };
+
+/** 「新しい出発点」の枠の位置：木全体の下、ルートの列（新しく作ったルートが並ぶ所）。 */
+export function newRootSlotPosition(tree: TreeRect): TreePosition {
+  return { x: tree.minX, y: tree.minY + tree.height + ROOT_GAP };
+}
+
+/** カードと「新しい出発点」の枠を合わせた範囲（最初の表示と、拡大縮小・移動の範囲に使う）。 */
+export function contentBounds(layout: ReadonlyMap<string, TreePosition>, sizeOf: (id: string) => CardSize): TreeRect | null {
+  const tree = treeBounds(layout, sizeOf);
+  if (tree === null) return null;
+  const slot = newRootSlotPosition(tree);
+  return {
+    minX: tree.minX,
+    minY: tree.minY,
+    width: Math.max(tree.width, slot.x - tree.minX + NEW_ROOT_SLOT.width),
+    height: slot.y - tree.minY + NEW_ROOT_SLOT.height,
+  };
+}
 
 export interface CardData extends Record<string, unknown> {
   id: string;

@@ -2,6 +2,7 @@
  * キャンバス（表紙の色）。カードを木の形に自動で並べる（layoutCanvas）。ドラッグ・接続はしない。
  * パン：ドラッグ。ズーム：ホイール（Ctrl なし）／ピンチ。docs/architecture.md 6.4。
  * 縮小は木の全体が画面の約半分に見えるまで、移動は木の周りだけ（viewLimits）。動かしている間は右下に小さな地図。
+ * 木の下には「新しい出発点」の枠（親のない実験を作る）。
  *
  * 開いたカードの中の操作を奪わないよう、React Flow のキー操作（削除・選択・パン/ズームの起動キー）は切る。
  */
@@ -23,6 +24,7 @@ import {
   VIEW_MARGIN,
   buildFlow,
   computeLayout,
+  newRootSlotPosition,
   sizeResolver,
   type CardNode,
   type ViewSize,
@@ -30,6 +32,8 @@ import {
 import { useCardSizeStore, useCardSizes } from "./cardSizeStore";
 import { useCanvasViewport } from "./useCanvasViewport";
 import { useMoveIndicator } from "./useMoveIndicator";
+import { NewRootSlot } from "./NewRootSlot";
+import { treeBounds } from "./viewLimits";
 import { useSettled } from "./useSettled";
 
 const NODE_TYPES: NodeTypes = { card: CanvasCard };
@@ -154,6 +158,10 @@ function CanvasFlow() {
     userMoving: move.moving,
   });
   const tools = useMemo(() => ({ ensureVisible }), [ensureVisible]);
+  const slotPosition = useMemo(() => {
+    const tree = treeBounds(layout, sizeOf);
+    return tree === null ? null : newRootSlotPosition(tree);
+  }, [layout, sizeOf]);
   const settled = useSettled(allMeasured);
   const pane = usePaneClickToClose();
   useEscapeToClose(openId);
@@ -205,6 +213,7 @@ function CanvasFlow() {
           onPaneClick={pane.onPaneClick}
           aria-label="実験の木"
         >
+          {slotPosition ? <NewRootSlot position={slotPosition} /> : null}
           <MiniMap<CardNode>
             className={`canvas-minimap ${move.visible ? "is-visible" : ""}`}
             position="bottom-right"

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { makeNode } from "../../lib/testFixtures";
 import { buildTree } from "../../lib/tree";
-import { buildFlow, computeLayout, sizeResolver } from "./canvasModel";
+import { NEW_ROOT_SLOT, ROOT_GAP, buildFlow, computeLayout, contentBounds, newRootSlotPosition, sizeResolver } from "./canvasModel";
 
 const nodes = [
   makeNode({ id: "0001" }),
@@ -33,5 +33,26 @@ describe("buildFlow", () => {
     const third = buildFlow(tree, moved, new Map(), "0003", sizes, second.nodes);
     expect(third.nodes.find((n) => n.id === "0002")).not.toBe(second.nodes.find((n) => n.id === "0002"));
     expect(third.nodes.find((n) => n.id === "0001")).toBe(second.nodes.find((n) => n.id === "0001"));
+  });
+});
+
+describe("新しい出発点の枠", () => {
+  const layout = new Map([
+    ["0001", { x: 0, y: 0 }],
+    ["0002", { x: 400, y: 0 }],
+    ["0003", { x: 400, y: 200 }],
+  ]);
+  const sizeOf = () => ({ width: 300, height: 150 });
+
+  it("木全体の下、ルートの列に置く", () => {
+    expect(newRootSlotPosition({ minX: 0, minY: 0, width: 700, height: 350 })).toEqual({ x: 0, y: 350 + ROOT_GAP });
+  });
+
+  it("カードと枠を合わせた範囲を返す（拡大縮小・移動の範囲に使う）", () => {
+    expect(contentBounds(layout, sizeOf)).toEqual({ minX: 0, minY: 0, width: 700, height: 350 + ROOT_GAP + NEW_ROOT_SLOT.height });
+  });
+
+  it("カードが無ければ null", () => {
+    expect(contentBounds(new Map(), sizeOf)).toBeNull();
   });
 });

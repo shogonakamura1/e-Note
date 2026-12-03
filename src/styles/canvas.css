@@ -700,3 +700,64 @@
     transition: none;
   }
 }
+
+/* ---- 新しい出発点（木の下、ルートの列。カードを置く前の空の枠） ---- */
+.canvas .new-root-slot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px;
+  border: 1.5px dashed color-mix(in srgb, var(--cover-ink-quiet) 60%, transparent);
+  border-radius: var(--radius-slip);
+  background: transparent;
+  color: var(--cover-ink-muted);
+  font-size: var(--text-sm);
+  pointer-events: all;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.canvas.is-settled .new-root-slot {
+  transition:
+    transform var(--duration-normal) var(--ease-out-expo),
+    background-color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.canvas.is-measuring .new-root-slot {
+  visibility: hidden;
+}
+
+.canvas .new-root-slot:hover:not(:disabled) {
+  border-color: var(--cover-ink-muted);
+  background: var(--cover-hover);
+  color: var(--cover-ink);
+}
+
+.canvas .new-root-slot:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-cover);
+}
+
+.canvas .new-root-slot:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.new-root-slot__plus {
+  font-size: 16px;
+  line-height: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas.is-settled .new-root-slot {
+    transition: none;
+  }
+}

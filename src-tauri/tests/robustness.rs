@@ -106,6 +106,7 @@ fn reconcile_refuses_skip_block_split_by_comment() {
         }),
         body: String::new(),
         closes: false,
+        config_from: None,
     };
     let err = ops::create_node(&root, &input, NOW).unwrap_err();
     assert_eq!(err.code, ErrorCode::Parse);

@@ -1,5 +1,5 @@
 /**
- * 新しいカードの入口：カードの「＋」（子ノード）と、プロジェクトメニューの「新しいルートを作る」。
+ * 新しいカードの入口：カードの「＋」（子ノード）と、木の下の「新しい出発点」・プロジェクトメニューの「新しい出発点を作る」。
  */
 import { expect, test, type Page } from "@playwright/test";
 import { card, debtCount, dialog, openPage, openSample } from "./helpers";
@@ -19,6 +19,12 @@ async function fillAndCreate(page: Page, title: string, slug: string, rationale:
   await form.getByLabel(/次の判断|なぜここから始めるか/).fill(rationale);
   await form.getByRole("button", { name: button }).click();
   await expect(dialog(page)).toHaveCount(0);
+}
+
+/** 2 枚のカードの左端の差（閉じる動きが落ち着くのを待ってから比べる）。 */
+async function leftGap(page: Page, a: string, b: string): Promise<number> {
+  const [boxA, boxB] = await Promise.all([card(page, a).boundingBox(), card(page, b).boundingBox()]);
+  return boxA && boxB ? Math.abs(boxA.x - boxB.x) : Infinity;
 }
 
 interface Rect {
@@ -108,20 +114,19 @@ test("開いたカードにも＋がある", async ({ page }) => {
   await expect(page.locator(".canvas-card.is-open").locator('[data-add-child="0001"]')).toBeVisible();
 });
 
-test("プロジェクトメニューから新しいルートを作ると、既存のルートの下に重ならずに並び、開いた状態になる", async ({ page }) => {
+test("プロジェクトメニューから新しい出発点を作ると、既存のルートの下に重ならずに並び、開いた状態になる", async ({ page }) => {
   await page.locator(".project-menu__button").click();
-  await page.getByRole("button", { name: "新しいルートを作る" }).click();
-  await expect(dialog(page).getByRole("heading", { name: "新しいルートを作る" })).toBeVisible();
+  await page.getByRole("button", { name: "新しい出発点を作る" }).click();
+  await expect(dialog(page).getByRole("heading", { name: "新しい出発点を作る" })).toBeVisible();
   await expect(dialog(page)).not.toContainText("考察がまだです");
-  await fillAndCreate(page, "検索を足す", "retrieval", "外部知識を使う系統を別に始める", "新しいルートを作る");
+  await fillAndCreate(page, "検索を足す", "retrieval", "外部知識を使う系統を別に始める", "新しい出発点を作る");
   await expect(openPage(page, "0005")).toBeVisible();
 
   await page.locator(".open-card").getByRole("button", { name: "閉じる", exact: true }).click();
   await expect(page.locator(".open-card")).toHaveCount(0);
-  const rootBox = await card(page, "0001").boundingBox();
+  await expect.poll(() => leftGap(page, "0001", "0005")).toBeLessThan(2);
   const newBox = await card(page, "0005").boundingBox();
-  if (!rootBox || !newBox) throw new Error("no box");
-  expect(Math.abs(newBox.x - rootBox.x)).toBeLessThan(2);
+  if (!newBox) throw new Error("no box");
   const below = await card(page, "0004").boundingBox();
   expect(newBox.y).toBeGreaterThan((below?.y ?? 0) + (below?.height ?? 0) - 1);
   const rects = await cardRects(page);
@@ -132,4 +137,50 @@ test("プロジェクトメニューから新しいルートを作ると、既�
       expect(a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height).toBe(false);
     }
   }
+});
+
+const slot = (page: Page) => page.getByRole("button", { name: "新しい出発点", exact: true });
+
+test("木の下、ルートの列に「新しい出発点」の枠がある", async ({ page }) => {
+  await expect(slot(page)).toBeVisible();
+  const box = await slot(page).boundingBox();
+  const rootBox = await card(page, "0001").boundingBox();
+  if (!box || !rootBox) throw new Error("no box");
+  expect(Math.abs(box.x - rootBox.x)).toBeLessThan(2);
+  const bottom = Math.max(...(await cardRects(page)).map((r) => r.y + r.height));
+  expect(box.y).toBeGreaterThan(bottom);
+});
+
+test("「新しい出発点」から、親のない実験を既存の実験の config.yaml をコピーして作れる。枠はその下へ移る", async ({ page }) => {
+  await slot(page).click();
+  const form = dialog(page);
+  await expect(form.getByRole("heading", { name: "新しい出発点を作る" })).toBeVisible();
+  await expect(form).not.toContainText("考察がまだです");
+  await expect(form.getByLabel("config.yaml")).toHaveValue("");
+  await form.getByLabel("config.yaml").selectOption("0002");
+  await fillAndCreate(page, "新しいデータで測り直す", "new-data", "新しいデータが届いたので、0002 の設定のまま測り直す", "新しい出発点を作る");
+
+  const page5 = openPage(page, "0005");
+  await expect(page5).toBeVisible();
+  await expect(page5).toContainText("なぜここから始めるか");
+  await expect(page5).toContainText("JSONの配列で出力");
+  // コピー元（考察がまだの 0002）にはスキップも負債も付かない
+  await expect(debtCount(page)).toHaveText("0");
+
+  await page.locator(".open-card").getByRole("button", { name: "閉じる", exact: true }).click();
+  await expect(page.locator(".open-card")).toHaveCount(0);
+  await expect.poll(() => leftGap(page, "0001", "0005")).toBeLessThan(2);
+  await expect
+    .poll(async () => {
+      const [newBox, slotBox] = await Promise.all([card(page, "0005").boundingBox(), slot(page).boundingBox()]);
+      return newBox && slotBox ? slotBox.y - (newBox.y + newBox.height) : -1;
+    })
+    .toBeGreaterThan(0);
+});
+
+test("新しい出発点の config.yaml は、選ばなければ雛形から", async ({ page }) => {
+  await slot(page).click();
+  await fillAndCreate(page, "検索を足す", "retrieval", "外部知識を使う系統を別に始める", "新しい出発点を作る");
+  await expect(openPage(page, "0005")).toBeVisible();
+  await expect(openPage(page, "0005")).not.toContainText("JSONの配列で出力");
 });

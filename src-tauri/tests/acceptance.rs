@@ -29,6 +29,7 @@ fn child_input(parent: &str, slug: &str, skip: Option<(&str, &str)>) -> CreateNo
         }),
         body: String::new(),
         closes: false,
+        config_from: None,
     }
 }
 
@@ -267,6 +268,65 @@ fn root_node_in_empty_project_writes_template_and_skeleton() {
             "env"
         ]
     );
+}
+
+#[test]
+fn new_root_can_copy_config_from_an_existing_experiment() {
+    let (_tmp, root) = sample_copy();
+    let input = CreateNodeInput {
+        parent_id: None,
+        config_from: Some("0002".into()),
+        ..child_input("x", "new-data", None)
+    };
+    let result = ops::create_node(&root, &input, NOW).unwrap();
+    assert_eq!(result.node_id, "0005");
+    assert_eq!(
+        fs::read(root.join("nodes/0005-new-data/config.yaml")).unwrap(),
+        fs::read(root.join("nodes/0002-list-format/config.yaml")).unwrap()
+    );
+    assert_eq!(node(&result.snapshot, "0005").meta.parent, None);
+    // コピー元は親ではないので、考察が空でもゲートはかからず、skip も書かない
+    assert!(node(&result.snapshot, "0002").meta.skip.is_none());
+}
+
+#[test]
+fn config_from_is_only_for_new_root_experiments() {
+    let (_tmp, root) = sample_copy();
+    let invalid = [
+        // 親があるときは親からコピーする
+        CreateNodeInput {
+            config_from: Some("0002".into()),
+            ..child_input("0001", "x", None)
+        },
+        // issue はコピー元にできない
+        CreateNodeInput {
+            parent_id: None,
+            config_from: Some("0004".into()),
+            ..child_input("x", "x", None)
+        },
+        // issue には config が無い
+        CreateNodeInput {
+            parent_id: None,
+            node_type: "issue".into(),
+            rationale: String::new(),
+            config_from: Some("0002".into()),
+            ..child_input("x", "x", None)
+        },
+    ];
+    for input in &invalid {
+        let err = ops::create_node(&root, input, NOW).unwrap_err();
+        assert_eq!(err.code, ErrorCode::InvalidInput, "{input:?}");
+    }
+    let missing = CreateNodeInput {
+        parent_id: None,
+        config_from: Some("0099".into()),
+        ..child_input("x", "x", None)
+    };
+    assert_eq!(
+        ops::create_node(&root, &missing, NOW).unwrap_err().code,
+        ErrorCode::NotFound
+    );
+    assert!(!root.join("nodes/0005-x").exists());
 }
 
 #[test]

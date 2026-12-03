@@ -48,6 +48,11 @@ pub fn create_node(root: &Path, input: &CreateNodeInput, now: &str) -> AppResult
         }
         _ => None,
     };
+    // config.yaml のコピー元：親がいればゲートを持つノード、新しい出発点なら選んだ実験（無ければ雛形）
+    let config_source = match input.config_from.as_deref() {
+        Some(source_id) => Some(config_source_for_root(&snapshot, source_id, &new, parent)?),
+        None => carrier,
+    };
     if parent.is_none() {
         ensure_project_files(root)?;
     }
@@ -55,7 +60,7 @@ pub fn create_node(root: &Path, input: &CreateNodeInput, now: &str) -> AppResult
     fs::create_dir_all(&nodes_dir).map_err(|e| AppError::io("作成", &nodes_dir, e))?;
     let id = next_id(&nodes_dir)?;
     let config = match new.node_type {
-        NodeType::Experiment => Some(inherited_config(root, carrier)?),
+        NodeType::Experiment => Some(inherited_config(root, config_source)?),
         NodeType::Issue => None,
     };
     let closes = input.closes && parent.is_some_and(|p| p.meta.is_issue());
@@ -120,6 +125,31 @@ fn check_parent<'a>(
         ));
     }
     Ok(parent)
+}
+
+/// 新しい出発点（親のない実験）の config.yaml のコピー元。親がある・issue を作る・コピー元が issue なら拒む。
+/// コピー元は親ではないので、そのゲートも見ない。
+fn config_source_for_root<'a>(
+    snapshot: &'a ProjectSnapshot,
+    source_id: &str,
+    new: &NewNode,
+    parent: Option<&ExperimentNode>,
+) -> AppResult<&'a ExperimentNode> {
+    if new.node_type == NodeType::Issue {
+        return Err(AppError::invalid("issue には config.yaml がありません。"));
+    }
+    if parent.is_some() {
+        return Err(AppError::invalid(
+            "親のある実験は、親の config.yaml をコピーします。",
+        ));
+    }
+    let source = find_node(snapshot, source_id)?;
+    if source.meta.is_issue() {
+        return Err(AppError::invalid(
+            "issue は config.yaml のコピー元にできません。",
+        ));
+    }
+    Ok(source)
 }
 
 /// `node` 自身か、いちばん近い祖先の実験（issue を飛ばす）。循環していても止まる。
